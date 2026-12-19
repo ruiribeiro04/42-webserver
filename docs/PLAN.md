@@ -97,6 +97,8 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-10 | Bonus scope: cookies/sessions + multiple CGI, then virtual hosts, HEAD, Range/ETag/304 if time allows | Bonus only after mandatory freeze. |
 | D-11 | Test binaries (`tester`, `cgi_tester`) are local-only, never committed | 11 MB of third-party binaries; eval attaches its own copies. |
 | D-12 | `main` = release only; `dev` = integration; tags per phase | Matches the team workflow. |
+| D-13 | Any `..` segment is rejected outright (no "resolve then check") | Traversal defence with the least code to audit; browsers normalise anyway. |
+| D-14 | `-Wconversion -Wsign-conversion -Wold-style-cast` and the rest of the strict warning set, with `-Werror` | Forces explicit, reviewable conversions and removes C-style casts; see `docs/style.md`. |
 
 ---
 
@@ -272,13 +274,13 @@ Tasks
 Gate: `nix develop` works; `make && make test` green; `make check` proves no
 relink; dashboard renders.
 
-### Phase 1 — Core value types (8–10 h)
+### Phase 1 — Core value types (16–20 h)
 
 RAII `SocketFd`, `PollSet`, `Buffer`, `Str`, `Uri` (percent-decoding),
 `PathResolver` (normalisation, traversal guard), `Mime`, `Status`, `HttpDate`.
 
 Gate: adversarial unit suite (NUL bytes, `..%2f`, overflow, empty, huge inputs),
-zero warnings.
+zero warnings under the strict warning set, valgrind and ASan clean.
 
 ### Phase 2 — Configuration (10–14 h)
 
@@ -369,7 +371,7 @@ Gate: `dev → main`, tag `v1.0-mandatory`, peer review with the two authors.
 
 Gate: dedicated bonus suite + demo; mandatory suite still 100%.
 
-**Total: ≈110–150 h.** Bonus never starts before `v1.0-mandatory` exists.
+**Total: ≈120–165 h.** Bonus never starts before `v1.0-mandatory` exists.
 
 ---
 
