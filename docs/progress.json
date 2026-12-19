@@ -1,7 +1,7 @@
 {
   "project": "webserv",
   "tagline": "an HTTP/1.1 server in strict C++98",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "updated": "2026-12-19",
   "branch": "dev",
   "authors": ["PLACEHOLDER1", "PLACEHOLDER2"],
@@ -27,16 +27,16 @@
       "slug": "core",
       "title": "Core value types",
       "estimate_hours": [16, 20],
-      "status": "todo",
+      "status": "done",
       "tasks": [
-        {"title": "SocketFd + PollSet RAII (non-copyable)", "done": false},
-        {"title": "Buffer (bounded append/consume)", "done": false},
-        {"title": "Str helpers (trim, lower, strict integer parsing)", "done": false},
-        {"title": "Uri percent-decoding and query parsing", "done": false},
-        {"title": "PathResolver: normalisation + traversal guard", "done": false},
-        {"title": "Mime, Status/Reason, HttpDate tables", "done": false}
+        {"title": "SocketFd + PollSet RAII (non-copyable)", "done": true},
+        {"title": "Buffer (bounded append/consume)", "done": true},
+        {"title": "Str helpers (trim, lower, strict integer parsing)", "done": true},
+        {"title": "Uri percent-decoding and query parsing", "done": true},
+        {"title": "PathResolver: normalisation + traversal guard", "done": true},
+        {"title": "Mime, Status/Reason, HttpDate tables", "done": true}
       ],
-      "gate": "adversarial unit suite (NUL, ..%2f, overflow) green; zero warnings"
+      "gate": "118 adversarial unit tests green; strict warning set, valgrind and ASan/UBSan clean"
     },
     {
       "id": 2,
