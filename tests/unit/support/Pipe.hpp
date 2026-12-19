@@ -1,7 +1,10 @@
 #ifndef WEBSERV_TEST_PIPE_HPP
 # define WEBSERV_TEST_PIPE_HPP
 
+# include <cstddef>
 # include <stdexcept>
+# include <utility>
+# include <vector>
 
 # include <unistd.h>
 
@@ -64,6 +67,57 @@ private:
 	}
 
 	int	_fds[2];
+};
+
+// Owns `count` pipes, for tests that need many descriptors at once.
+class PipeGroup
+{
+public:
+	explicit PipeGroup(std::size_t count) : _fds()
+	{
+		try
+		{
+			for (std::size_t index = 0; index < count; ++index)
+			{
+				int	fds[2];
+
+				if (::pipe(fds) != 0)
+					throw std::runtime_error("pipe() failed");
+				_fds.push_back(std::make_pair(fds[0], fds[1]));
+			}
+		}
+		catch (...)
+		{
+			closeAll();
+			throw;
+		}
+	}
+
+	~PipeGroup()
+	{
+		closeAll();
+	}
+
+	std::size_t	size() const { return _fds.size(); }
+
+	int	readEnd(std::size_t index) const { return _fds[index].first; }
+	int	writeEnd(std::size_t index) const { return _fds[index].second; }
+
+private:
+	PipeGroup(const PipeGroup &other);
+	PipeGroup &operator=(const PipeGroup &other);
+
+	void	closeAll()
+	{
+		for (std::size_t index = 0; index < _fds.size(); ++index)
+		{
+			::close(_fds[index].first);
+			::close(_fds[index].second);
+		}
+		_fds.clear();
+	}
+
+	std::vector<std::pair<int, int> >	_fds;
 };
 
 } // namespace testfw
