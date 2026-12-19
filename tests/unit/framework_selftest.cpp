@@ -1,4 +1,4 @@
-// Self-test of the unit-test framework itself (phase 0).
+// Self-test of the unit-test framework itself.
 //
 // It proves that registration, assertions, comparison reporting and exception
 // checking work, so later phases can trust a red/green signal.
@@ -27,9 +27,10 @@ TEST(framework, assertion_failure_carries_location)
 	{
 		CHECK_EQ(1, 2);
 	}
-	catch (const testfw::AssertionFailure &failure)
+	catch (const TestAssertionFailure &failure)
 	{
 		const std::string	message = failure.what();
+
 		CHECK(message.find("framework_selftest.cpp") != std::string::npos);
 		CHECK(message.find("1 == 2") != std::string::npos);
 		return;

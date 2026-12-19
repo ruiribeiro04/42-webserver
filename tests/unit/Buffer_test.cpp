@@ -1,15 +1,13 @@
 #include "test_framework.hpp"
-#include "support/Random.hpp"
-#include "util/Buffer.hpp"
+#include "Buffer.hpp"
+#include "support/TestRandom.hpp"
 
 #include <cstddef>
 #include <string>
 
-namespace util = webserv::util;
-
 TEST(buffer, starts_empty)
 {
-	const util::Buffer	buffer;
+	const Buffer	buffer;
 
 	CHECK(buffer.empty());
 	CHECK_EQ(static_cast<std::size_t>(0), buffer.size());
@@ -19,7 +17,7 @@ TEST(buffer, starts_empty)
 
 TEST(buffer, appends_strings_bytes_and_pointers)
 {
-	util::Buffer	buffer;
+	Buffer	buffer;
 
 	buffer.append("hel");
 	buffer.append(std::string("lo"));
@@ -32,7 +30,7 @@ TEST(buffer, appends_strings_bytes_and_pointers)
 
 TEST(buffer, consume_removes_from_the_front)
 {
-	util::Buffer	buffer;
+	Buffer	buffer;
 
 	buffer.append("abcdef");
 	CHECK(buffer.consume(2));
@@ -45,7 +43,7 @@ TEST(buffer, consume_removes_from_the_front)
 
 TEST(buffer, consume_beyond_size_changes_nothing)
 {
-	util::Buffer	buffer;
+	Buffer	buffer;
 
 	buffer.append("abc");
 	CHECK(!buffer.consume(4));
@@ -55,7 +53,7 @@ TEST(buffer, consume_beyond_size_changes_nothing)
 
 TEST(buffer, clear_empties_the_buffer)
 {
-	util::Buffer	buffer;
+	Buffer	buffer;
 
 	buffer.append("payload");
 	buffer.consume(2);
@@ -66,9 +64,9 @@ TEST(buffer, clear_empties_the_buffer)
 
 TEST(buffer, handles_binary_data_and_nul_bytes)
 {
-	util::Buffer	buffer;
-	const char		bytes[4] = {'\0', 'a', '\0', 'b'};
-	std::size_t		position = 99;
+	Buffer		buffer;
+	const char	bytes[4] = {'\0', 'a', '\0', 'b'};
+	std::size_t	position = 99;
 
 	buffer.append(bytes, 4);
 	CHECK_EQ(static_cast<std::size_t>(4), buffer.size());
@@ -80,8 +78,8 @@ TEST(buffer, handles_binary_data_and_nul_bytes)
 
 TEST(buffer, finds_delimiter_split_across_appends)
 {
-	util::Buffer	buffer;
-	std::size_t		position = 0;
+	Buffer		buffer;
+	std::size_t	position = 0;
 
 	buffer.append("GET / HTTP/1.1\r");
 	CHECK(!buffer.find("\r\n\r\n", 0, position));
@@ -92,8 +90,8 @@ TEST(buffer, finds_delimiter_split_across_appends)
 
 TEST(buffer, find_respects_the_start_offset)
 {
-	util::Buffer	buffer;
-	std::size_t		position = 0;
+	Buffer		buffer;
+	std::size_t	position = 0;
 
 	buffer.append("aaaa");
 	CHECK(buffer.find("aa", 0, position));
@@ -107,8 +105,8 @@ TEST(buffer, find_respects_the_start_offset)
 
 TEST(buffer, empty_needle_never_matches)
 {
-	util::Buffer	buffer;
-	std::size_t		position = 0;
+	Buffer		buffer;
+	std::size_t	position = 0;
 
 	buffer.append("abc");
 	CHECK(!buffer.find("", 0, position));
@@ -116,11 +114,11 @@ TEST(buffer, empty_needle_never_matches)
 
 TEST(buffer, copy_and_assignment_are_independent)
 {
-	util::Buffer	original;
+	Buffer	original;
 
 	original.append("shared");
-	const util::Buffer	copied(original);
-	util::Buffer		assigned;
+	const Buffer	copied(original);
+	Buffer			assigned;
 
 	assigned = original;
 	original.consume(3);
@@ -131,7 +129,7 @@ TEST(buffer, copy_and_assignment_are_independent)
 
 TEST(buffer, compacts_without_losing_data)
 {
-	util::Buffer	buffer(8);
+	Buffer	buffer(8);
 
 	buffer.append("abcdefghij");
 	CHECK(buffer.consume(9));
@@ -140,8 +138,8 @@ TEST(buffer, compacts_without_losing_data)
 
 TEST(buffer, survives_thousands_of_compact_cycles)
 {
-	util::Buffer	buffer(16);
-	bool			consumed = true;
+	Buffer	buffer(16);
+	bool	consumed = true;
 
 	for (int cycle = 0; cycle < 20000; ++cycle)
 	{
@@ -154,9 +152,9 @@ TEST(buffer, survives_thousands_of_compact_cycles)
 
 TEST(buffer, matches_a_reference_model)
 {
-	util::Buffer	buffer(32);
-	std::string		reference;
-	testfw::Random	random(0xC0FFEEUL);
+	Buffer		buffer(32);
+	std::string	reference;
+	TestRandom	random(0xC0FFEEUL);
 
 	for (int step = 0; step < 2000; ++step)
 	{
@@ -168,7 +166,9 @@ TEST(buffer, matches_a_reference_model)
 			std::string			chunk;
 
 			for (std::size_t index = 0; index < length; ++index)
+			{
 				chunk.push_back(static_cast<char>(random.below(256)));
+			}
 			if (random.below(2) == 0)
 			{
 				buffer.append(chunk);
@@ -186,24 +186,31 @@ TEST(buffer, matches_a_reference_model)
 
 			CHECK_EQ(expected, buffer.consume(length));
 			if (expected)
+			{
 				reference.erase(0, length);
+			}
 		}
 		else
 		{
-			std::size_t	needle_length = random.below(3);
-			std::string	needle;
+			const std::size_t	needleLength = random.below(3);
+			std::string			needle;
 
-			for (std::size_t index = 0; index < needle_length; ++index)
+			for (std::size_t index = 0; index < needleLength; ++index)
+			{
 				needle.push_back(static_cast<char>('a' + random.below(4)));
+			}
 			const std::size_t	from = random.below(reference.size() + 2);
 			const std::size_t	expected = reference.find(needle, from);
 			std::size_t			position = 0;
-			const bool			found = needle.empty() || from > reference.size()
+			const bool			found = needle.empty()
+				|| from > reference.size()
 				? false : expected != std::string::npos;
 
 			CHECK_EQ(found, buffer.find(needle, from, position));
 			if (found)
+			{
 				CHECK_EQ(expected, position);
+			}
 		}
 		CHECK_EQ(reference, buffer.toString());
 	}

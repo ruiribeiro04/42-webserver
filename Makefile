@@ -14,7 +14,7 @@
 NAME         := webserv
 CXX          ?= c++
 CXXFLAGS     ?=
-CPPFLAGS     := -Isrc
+CPPFLAGS     := -Iheaders
 DEPFLAGS     := -MMD -MP
 LDFLAGS      :=
 
@@ -26,7 +26,7 @@ PROJECT_CXXFLAGS := -std=c++98 -Wall -Wextra -Werror $(STRICT_WARNINGS) $(CXXFLA
 
 BUILD_DIR    := build
 OBJ_DIR      := $(BUILD_DIR)/obj
-SRC_DIR      := src
+SRC_DIR      := srcs
 UNIT_DIR     := tests/unit
 UNIT_BIN     := $(BUILD_DIR)/unit_tests
 UNIT_OBJ_DIR := $(BUILD_DIR)/unit-obj
@@ -77,7 +77,7 @@ test-san:
 		CXXFLAGS="-g -fno-omit-frame-pointer -fsanitize=address,undefined" \
 		test
 
-check: all check-relink test compliance valgrind-smoke
+check: all check-relink test compliance style valgrind-smoke
 	@echo "✓ check passed"
 
 check-relink:
@@ -98,6 +98,9 @@ valgrind-smoke: $(UNIT_BIN)
 compliance:
 	@bash tools/compliance.sh
 
+style:
+	@bash tools/style_check.sh
+
 dashboard:
 	@$(PYTHON) tools/dashboard.py
 	@echo "✓ docs/dashboard.html regenerated"
@@ -117,6 +120,6 @@ fclean: clean
 re: fclean all
 
 .PHONY: all clean fclean re test test-fast test-san check check-relink \
-	valgrind-smoke compliance dashboard setup
+	valgrind-smoke compliance style dashboard setup
 
 -include $(DEPS) $(UNIT_DEPS)
