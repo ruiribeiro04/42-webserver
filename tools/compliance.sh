@@ -114,17 +114,17 @@ fi
 echo "compliance: forbidden constructs"
 
 forbidden='\b(sigaction|accept4|sendfile|mkstemp|SO_REUSEPORT)\b'
-hits="$(grep -rnE "$forbidden" src 2>/dev/null || true)"
+hits="$(grep -rnE "$forbidden" srcs headers 2>/dev/null || true)"
 if [ -n "$hits" ]; then
-	fail "forbidden system call / flag in src/"
+	fail "forbidden system call / flag in srcs/ or headers/"
 	printf '%s\n' "$hits" | sed 's/^/        /'
 else
 	ok "no forbidden system calls"
 fi
 
-libs="$(grep -rnE '#[[:space:]]*include[[:space:]]*[<"](boost|curl|openssl|zlib)' src 2>/dev/null || true)"
+libs="$(grep -rnE '#[[:space:]]*include[[:space:]]*[<"](boost|curl|openssl|zlib)' srcs headers 2>/dev/null || true)"
 if [ -n "$libs" ]; then
-	fail "external library include in src/"
+	fail "external library include in srcs/ or headers/"
 	printf '%s\n' "$libs" | sed 's/^/        /'
 else
 	ok "no external library includes"
@@ -133,7 +133,7 @@ fi
 echo "compliance: C++ over C headers"
 
 c_headers='#[[:space:]]*include[[:space:]]*<(string|stdio|stdlib|ctype|time|math)\.h>'
-c_hits="$(grep -rnE "$c_headers" src 2>/dev/null || true)"
+c_hits="$(grep -rnE "$c_headers" srcs headers 2>/dev/null || true)"
 if [ -n "$c_hits" ]; then
 	fail "C header used where a C++ equivalent exists"
 	printf '%s\n' "$c_hits" | sed 's/^/        /'
@@ -150,7 +150,7 @@ while IFS= read -r file; do
 		note "errno referenced in an I/O file: $file"
 		grep -n 'errno' "$file" | sed 's/^/        /'
 	fi
-done < <(find src -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
+done < <(find srcs headers -name '*.cpp' -o -name '*.hpp' 2>/dev/null)
 
 if [ "$audited" -eq 0 ]; then
 	ok "no errno in files performing socket I/O"
@@ -164,7 +164,7 @@ else
 	ok "42-provided binaries are untracked"
 fi
 
-sources="$(find src -name '*.cpp' -o -name '*.hpp' 2>/dev/null | wc -l | tr -d ' ')"
+sources="$(find srcs headers -name '*.cpp' -o -name '*.hpp' 2>/dev/null | wc -l | tr -d ' ')"
 printf '  info  %s source files\n' "$sources"
 
 echo

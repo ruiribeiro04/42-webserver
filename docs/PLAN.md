@@ -99,31 +99,26 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-12 | `main` = release only; `dev` = integration; tags per phase | Matches the team workflow. |
 | D-13 | Any `..` segment is rejected outright (no "resolve then check") | Traversal defence with the least code to audit; browsers normalise anyway. |
 | D-14 | `-Wconversion -Wsign-conversion -Wold-style-cast` and the rest of the strict warning set, with `-Werror` | Forces explicit, reviewable conversions and removes C-style casts; see `docs/style.md`. |
+| D-15 | Zero project namespaces, no `using namespace`/`using`/`friend`, `#ifndef` guards instead of `#pragma once`, Allman braces, tabs, 80 columns, `headers/` + `srcs/` | Matches the 42 house style and the reference repositories; enforced by `make style` (`tools/style_check.sh`). |
 
 ---
 
 ## 4. Architecture
 
 ```
-src/
-  main.cpp                     argv/config → Server::run(); top-level catch
-  platform/                    the ONLY layer that speaks POSIX
-    SocketFd, Listener, PollSet, Clock, Signals
-  config/
-    Lexer, Parser, Validator, ConfigModel (immutable), Location
-  http/
-    RequestParser, Request, Response, Status, Mime, Uri, PathResolver, HttpDate
-  server/
-    EventLoop, Connection (state machine), Router, Deadlines, Logger
-  handlers/
-    StaticFile, Autoindex, Redirect, Upload, Delete, Cgi
-  util/
-    Buffer, Str, FsPath, Error (exception hierarchy)
+headers/ + srcs/               one class per file, no namespaces
+  Webserver                    argv/config → run(); top-level catch
+  Socket, PollSet, Signals     the ONLY layer that speaks POSIX
+  Config, Parser, Server, Location
+  Request, Response, Router, CgiHandler
+  StaticFile, Autoindex, Redirect, Upload, Delete
+  Uri, Query, PathResolver, HttpStatus, Mime, HttpDate
+  Buffer, Str, Error, SystemError, UriError
 tests/     unit (C++98) · integration (Python3) · stress/fuzz (Python3)
 configs/   default.conf · eval/*.conf · invalid/*.conf
 www/       demo static site + CGI + forms + uploads
-tools/     dashboard.py · compliance.sh · eval_selfcheck.py · hooks/
-docs/      PLAN.md · progress.json · dashboard.html · eval-sheet.md · compliance.md · adr/
+tools/     dashboard.py · compliance.sh · style_check.sh · eval_selfcheck.py · hooks/
+docs/      PLAN.md · style.md · progress.json · dashboard.html · eval-sheet.md · compliance.md · adr/
 ```
 
 ### Connection state machine
@@ -140,13 +135,16 @@ Every state has a deadline. No state may wait without a timeout.
 
 ### Layering rules
 
-1. `platform/` is the only place with raw fds, `struct sockaddr`, `pollfd`.
-2. Nothing above `platform/` may call `read`/`write` directly.
+1. `Socket`, `PollSet`, and the signal setup are the only code with raw fds,
+   `struct sockaddr`, and `pollfd`.
+2. Nothing above them may call `read`/`write` directly.
 3. Handlers receive a resolved `Request` + `Location` and return a `Response`
    (or start an async CGI job); they never touch sockets.
-4. `config/` is pure: no I/O beyond opening the config file, no globals.
-5. Ownership is explicit: `SocketFd` owns, `Connection` owns its buffers,
-   `CgiJob` owns its pipes and child; destructors release everything (RAII).
+4. `Config`/`Parser` are pure: no I/O beyond opening the config file, no
+   globals.
+5. Ownership is explicit: `Socket` owns, `Client` owns its buffers, and
+   `CgiHandler` owns its pipes and child; destructors release everything
+   (RAII).
 
 ---
 
@@ -276,11 +274,13 @@ relink; dashboard renders.
 
 ### Phase 1 — Core value types (16–20 h)
 
-RAII `SocketFd`, `PollSet`, `Buffer`, `Str`, `Uri` (percent-decoding),
-`PathResolver` (normalisation, traversal guard), `Mime`, `Status`, `HttpDate`.
+RAII `Socket`, `PollSet`, `Buffer`, `Str`, `Uri` (percent-decoding),
+`PathResolver` (normalisation, traversal guard), `Mime`, `HttpStatus`,
+`HttpDate`.
 
-Gate: adversarial unit suite (NUL bytes, `..%2f`, overflow, empty, huge inputs),
-zero warnings under the strict warning set, valgrind and ASan clean.
+Gate: 120 adversarial unit tests (NUL bytes, `..%2f`, overflow, empty, huge
+inputs), zero warnings under the strict warning set, valgrind, ASan/UBSan and
+`make style` clean.
 
 ### Phase 2 — Configuration (10–14 h)
 

@@ -1,14 +1,12 @@
 #include "test_framework.hpp"
-#include "http/Query.hpp"
-#include "http/UriError.hpp"
+#include "Query.hpp"
+#include "UriError.hpp"
 
 #include <string>
 
-namespace http = webserv::http;
-
 TEST(query, empty_query_has_no_params)
 {
-	const http::Query	query("");
+	const Query	query("");
 
 	CHECK_EQ(static_cast<std::size_t>(0), query.params().size());
 	CHECK(!query.has("a"));
@@ -16,8 +14,8 @@ TEST(query, empty_query_has_no_params)
 
 TEST(query, parses_simple_pairs)
 {
-	const http::Query	query("a=1&b=2");
-	std::string			value;
+	const Query	query("a=1&b=2");
+	std::string	value;
 
 	CHECK_EQ(static_cast<std::size_t>(2), query.params().size());
 	CHECK(query.has("a"));
@@ -29,8 +27,8 @@ TEST(query, parses_simple_pairs)
 
 TEST(query, first_occurrence_wins)
 {
-	const http::Query	query("a=1&a=2");
-	std::string			value;
+	const Query	query("a=1&a=2");
+	std::string	value;
 
 	CHECK_EQ(static_cast<std::size_t>(2), query.params().size());
 	CHECK(query.get("a", value));
@@ -39,8 +37,8 @@ TEST(query, first_occurrence_wins)
 
 TEST(query, missing_key_leaves_value_untouched)
 {
-	const http::Query	query("a=1");
-	std::string			value("keep");
+	const Query	query("a=1");
+	std::string	value("keep");
 
 	CHECK(!query.has("b"));
 	CHECK(!query.get("b", value));
@@ -49,8 +47,8 @@ TEST(query, missing_key_leaves_value_untouched)
 
 TEST(query, handles_keys_without_values)
 {
-	const http::Query	query("flag&empty=&a=b");
-	std::string			value("x");
+	const Query	query("flag&empty=&a=b");
+	std::string	value("x");
 
 	CHECK(query.has("flag"));
 	CHECK(query.get("flag", value));
@@ -61,8 +59,8 @@ TEST(query, handles_keys_without_values)
 
 TEST(query, splits_only_on_the_first_equals)
 {
-	const http::Query	query("token=a=b=c");
-	std::string			value;
+	const Query	query("token=a=b=c");
+	std::string	value;
 
 	CHECK(query.get("token", value));
 	CHECK_EQ(std::string("a=b=c"), value);
@@ -70,8 +68,8 @@ TEST(query, splits_only_on_the_first_equals)
 
 TEST(query, decodes_percent_and_plus)
 {
-	const http::Query	query("q=hello+world&path=%2Fa%2Fb&plus=%2B");
-	std::string			value;
+	const Query	query("q=hello+world&path=%2Fa%2Fb&plus=%2B");
+	std::string	value;
 
 	CHECK(query.get("q", value));
 	CHECK_EQ(std::string("hello world"), value);
@@ -83,7 +81,7 @@ TEST(query, decodes_percent_and_plus)
 
 TEST(query, ignores_empty_fields)
 {
-	const http::Query	query("&&a=1&&&b=2&");
+	const Query	query("&&a=1&&&b=2&");
 
 	CHECK_EQ(static_cast<std::size_t>(2), query.params().size());
 	CHECK(query.has("a"));
@@ -92,8 +90,8 @@ TEST(query, ignores_empty_fields)
 
 TEST(query, keeps_an_empty_key)
 {
-	const http::Query	query("=value");
-	std::string			value;
+	const Query	query("=value");
+	std::string	value;
 
 	CHECK_EQ(static_cast<std::size_t>(1), query.params().size());
 	CHECK(query.get("", value));
@@ -102,14 +100,14 @@ TEST(query, keeps_an_empty_key)
 
 TEST(query, rejects_malformed_encoding)
 {
-	CHECK_THROWS(http::Query("a=%"), http::UriError);
-	CHECK_THROWS(http::Query("a=%4"), http::UriError);
-	CHECK_THROWS(http::Query("a=%GG"), http::UriError);
+	CHECK_THROWS(Query("a=%"), UriError);
+	CHECK_THROWS(Query("a=%4"), UriError);
+	CHECK_THROWS(Query("a=%GG"), UriError);
 }
 
 TEST(query, rejects_control_characters)
 {
-	CHECK_THROWS(http::Query("a=%00"), http::UriError);
-	CHECK_THROWS(http::Query("a=%0A"), http::UriError);
-	CHECK_THROWS(http::Query("%7F=v"), http::UriError);
+	CHECK_THROWS(Query("a=%00"), UriError);
+	CHECK_THROWS(Query("a=%0A"), UriError);
+	CHECK_THROWS(Query("%7F=v"), UriError);
 }
