@@ -13,10 +13,16 @@
 
 NAME         := webserv
 CXX          ?= c++
-CXXFLAGS     ?= -std=c++98 -Wall -Wextra -Werror
+CXXFLAGS     ?=
 CPPFLAGS     := -Isrc
 DEPFLAGS     := -MMD -MP
 LDFLAGS      :=
+
+# Strict warning set (decision D-14): conversions and C-style casts are errors.
+STRICT_WARNINGS := -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast \
+	-Wnon-virtual-dtor -Woverloaded-virtual -Wcast-align -Wcast-qual \
+	-Wpointer-arith -Wfloat-equal -Wdouble-promotion -Wundef -Wpedantic
+PROJECT_CXXFLAGS := -std=c++98 -Wall -Wextra -Werror $(STRICT_WARNINGS) $(CXXFLAGS)
 
 BUILD_DIR    := build
 OBJ_DIR      := $(BUILD_DIR)/obj
@@ -42,18 +48,18 @@ RM := rm -rf
 all: $(NAME)
 
 $(NAME): $(OBJS)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(OBJS) -o $@
+	$(CXX) $(PROJECT_CXXFLAGS) $(LDFLAGS) $(OBJS) -o $@
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
+	$(CXX) $(PROJECT_CXXFLAGS) $(CPPFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(UNIT_OBJ_DIR)/%.o: $(UNIT_DIR)/%.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -I$(UNIT_DIR) $(DEPFLAGS) -c $< -o $@
+	$(CXX) $(PROJECT_CXXFLAGS) $(CPPFLAGS) -I$(UNIT_DIR) $(DEPFLAGS) -c $< -o $@
 
 $(UNIT_BIN): $(UNIT_OBJS) $(LIB_OBJS)
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(UNIT_OBJS) $(LIB_OBJS) -o $@
+	$(CXX) $(PROJECT_CXXFLAGS) $(LDFLAGS) $(UNIT_OBJS) $(LIB_OBJS) -o $@
 
 test-fast: $(UNIT_BIN)
 	@mkdir -p $(REPORTS_DIR)
@@ -68,7 +74,7 @@ test: test-fast
 
 test-san:
 	@$(MAKE) --no-print-directory BUILD_DIR=build/sanitize \
-		CXXFLAGS="$(CXXFLAGS) -g -fno-omit-frame-pointer -fsanitize=address,undefined" \
+		CXXFLAGS="-g -fno-omit-frame-pointer -fsanitize=address,undefined" \
 		test
 
 check: all check-relink test compliance valgrind-smoke

@@ -26,7 +26,7 @@
       "id": 1,
       "slug": "core",
       "title": "Core value types",
-      "estimate_hours": [8, 10],
+      "estimate_hours": [16, 20],
       "status": "todo",
       "tasks": [
         {"title": "SocketFd + PollSet RAII (non-copyable)", "done": false},

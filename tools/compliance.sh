@@ -54,6 +54,14 @@ for flag in -Wall -Wextra -Werror; do
 	fi
 done
 
+for flag in -Wconversion -Wsign-conversion -Wold-style-cast -Wshadow -Wpedantic; do
+	if grep -q -- "$flag" Makefile; then
+		ok "strict flag $flag"
+	else
+		fail "missing strict flag $flag"
+	fi
+done
+
 echo "compliance: C++98 toolchain"
 
 probe_dir="$(mktemp -d)"
