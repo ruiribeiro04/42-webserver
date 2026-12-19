@@ -5,16 +5,17 @@ decisions that a reviewer (or the evaluator) will ask about.
 
 ## External functions
 
-The subject whitelists system interfaces. Our design keeps them in
-`src/platform/`, so the audit is a single directory.
+The subject whitelists system interfaces. Our design keeps them in a small set
+of classes (`Socket`, `PollSet`, `Listener`, `CgiHandler`, and the signal setup),
+so the audit stays short and reviewable.
 
 | Function | Status | Where / why |
 |---|---|---|
-| `socket`, `bind`, `listen`, `accept`, `setsockopt`, `getsockname`, `getaddrinfo`, `freeaddrinfo`, `connect` | allowed | `platform/Listener` |
-| `poll`, `fcntl` (`F_SETFL`, `O_NONBLOCK`, `FD_CLOEXEC`) | allowed | `platform/PollSet`, `platform/SocketFd` |
-| `read`, `write`, `send`, `recv`, `shutdown`, `close` | allowed | `platform/` only |
-| `fork`, `execve`, `pipe`, `dup`, `dup2`, `waitpid`, `kill`, `chdir` | allowed | `handlers/Cgi` |
-| `signal`, `sig_atomic_t` | allowed | `platform/Signals` |
+| `socket`, `bind`, `listen`, `accept`, `setsockopt`, `getsockname`, `getaddrinfo`, `freeaddrinfo`, `connect` | allowed | `Listener` |
+| `poll`, `fcntl` (`F_SETFL`, `O_NONBLOCK`, `FD_CLOEXEC`) | allowed | `PollSet`, `Socket` |
+| `read`, `write`, `send`, `recv`, `shutdown`, `close` | allowed | `Socket`, `PollSet`, CGI pipes |
+| `fork`, `execve`, `pipe`, `dup`, `dup2`, `waitpid`, `kill`, `chdir` | allowed | `CgiHandler` |
+| `signal`, `sig_atomic_t` | allowed | signal setup in `main`/`Webserver` |
 | `open`, `read`, `write`, `stat`, `access`, `opendir`, `readdir`, `closedir` | allowed | static files |
 | `strerror`, `gai_strerror`, `errno` | allowed | error messages (not I/O control flow) |
 | `sigaction`, `accept4`, `sendfile`, `mkstemp`, `SO_REUSEPORT` | **not used** | not whitelisted |
@@ -51,3 +52,10 @@ cleanly instead of crashing.
 
 `-std=c++98 -Wall -Wextra -Werror`, objects in `build/`, dependency files,
 no relinking (checked by `make check-relink`). No external libraries.
+
+## Style
+
+The house style is normative in `docs/style.md`: zero project namespaces, no
+`using namespace`/`using`/`friend`, `#ifndef` guards, Allman braces, tabs,
+80 columns, and `headers/` + `srcs/`. `make style` (`tools/style_check.sh`)
+enforces the mechanical part.
