@@ -47,9 +47,12 @@ cmake-build-*/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
-Makefile
 install_manifest.txt
 compile_commands.json
+
+# 42-provided binaries (attached to the evaluation, not part of the repo)
+/tester
+/cgi_tester
 
 # Temporary files
 *.tmp
@@ -66,3 +69,19 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# webserv build & test artefacts
+/webserv
+/build/
+/build-*/
+/reports/
+/tests/tmp/
+
+# Nix / direnv
+/.direnv/
+/result
+/result-*
+
+# runtime uploads produced during evaluation
+/www/**/uploads/*
+!/www/**/uploads/.gitkeep
