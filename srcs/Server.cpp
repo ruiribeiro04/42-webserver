@@ -19,6 +19,37 @@
 const int	Server::POLL_TIMEOUT_MS = 200;
 
 static const std::size_t	FILE_BUDGET = 64UL * 1024UL;
+static const std::size_t	CGI_HIGH_WATER = 256UL * 1024UL;
+static const std::size_t	CGI_LOW_WATER = 64UL * 1024UL;
+
+static std::string	hexOf(std::size_t value)
+{
+	static const char	HEX[] = "0123456789abcdef";
+	std::string			digits;
+
+	if (value == 0)
+	{
+		return ("0");
+	}
+	while (value != 0)
+	{
+		digits.insert(digits.begin(), HEX[value % 16U]);
+		value /= 16U;
+	}
+	return (digits);
+}
+
+static void	appendChunk(Buffer &output, const std::string &data)
+{
+	if (data.empty())
+	{
+		return;
+	}
+	output.append(hexOf(data.size()));
+	output.append("\r\n");
+	output.append(data);
+	output.append("\r\n");
+}
 
 // Parser and early error replies before a handler runs (bad request, timeout,
 // body too large). The handler/response engine produces every other reply.
@@ -42,7 +73,7 @@ static std::string	errorResponse(unsigned status)
 
 Server::Server(const Config &config)
 	: _config(config), _poll(), _listenerCount(0), _clientSlots(),
-	_clientCount(0), _signalFd(-1), _stop(false)
+	_cgiInputs(), _cgiOutputs(), _clientCount(0), _signalFd(-1), _stop(false)
 {
 }
 
@@ -131,6 +162,29 @@ bool	Server::step(int timeoutMilliseconds, std::size_t now)
 		if (listener >= 0)
 		{
 			handleAccept(static_cast<std::size_t>(listener), now);
+			continue;
+		}
+
+		const std::map<int, std::size_t>::const_iterator	cgiOutput =
+			_cgiOutputs.find(fd);
+
+		if (cgiOutput != _cgiOutputs.end())
+		{
+			if (_clients[cgiOutput->second].isOpen())
+			{
+				handleCgiOutput(cgiOutput->second, now);
+			}
+			continue;
+		}
+		const std::map<int, std::size_t>::const_iterator	cgiInput =
+			_cgiInputs.find(fd);
+
+		if (cgiInput != _cgiInputs.end())
+		{
+			if (_clients[cgiInput->second].isOpen())
+			{
+				handleCgiInput(cgiInput->second);
+			}
 			continue;
 		}
 		const std::map<int, std::size_t>::const_iterator	found =
@@ -237,7 +291,8 @@ void	Server::handleAccept(std::size_t listener, std::size_t now)
 			peer += ":";
 			peer += Str::fromUnsigned(static_cast<unsigned long>(peerPort));
 		}
-		_clients[slot].open(accepted, _owners[listener], peer, now);
+		_clients[slot].open(accepted, _owners[listener], peer, now, peerHost,
+			_listeners[listener].port());
 		const int	fd = _clients[slot].fd();
 
 		try
@@ -333,7 +388,7 @@ bool	Server::processInput(std::size_t slot, std::size_t now)
 			respondError(slot, HttpStatus::HTTP_INTERNAL_SERVER_ERROR, now);
 			return (false);
 		}
-		dispatch(client, now);
+		dispatch(slot, now);
 		return (true);
 	}
 	return (true);
@@ -351,6 +406,24 @@ void	Server::handleWritable(std::size_t slot, std::size_t now)
 	}
 	if (!client.output().empty())
 	{
+		return;
+	}
+	if (client.state() == Client::CGI_RUNNING)
+	{
+		// The script keeps producing; resume its stdout once the client has
+		// drained enough of the queue. With nothing to write the client
+		// socket watches only hangup, so poll() cannot spin on it.
+		_poll.setEvents(client.fd(), 0);
+		if (client.cgiPaused() && client.output().size() <= CGI_LOW_WATER)
+		{
+			const int	fd = client.cgi().outputFd();
+
+			if (fd >= 0)
+			{
+				_poll.setEvents(fd, PollSet::READABLE);
+				client.setCgiPaused(false);
+			}
+		}
 		return;
 	}
 	if (client.state() == Client::CLOSING)
@@ -392,8 +465,9 @@ void	Server::finishResponse(std::size_t slot, std::size_t now)
 	closeClient(slot);
 }
 
-void	Server::dispatch(Client &client, std::size_t now)
+void	Server::dispatch(std::size_t slot, std::size_t now)
 {
+	Client				&client = _clients[slot];
 	const Request		&request = client.parser().request();
 	const ServerConfig	*server = client.server();
 	const Location		&location = server->matchLocation(
@@ -401,8 +475,9 @@ void	Server::dispatch(Client &client, std::size_t now)
 	StaticHandler		handler;
 	Response			response;
 	File				file;
+	StaticHandler::CgiTarget	cgi;
 	const StaticHandler::Outcome	outcome = handler.handle(request, *server,
-			location, response, file);
+			location, response, file, &cgi);
 	const bool			headOnly =
 		request.methodMask() == HttpMethod::HEAD;
 	const bool			keepAlive = request.keepAlive();
@@ -411,6 +486,11 @@ void	Server::dispatch(Client &client, std::size_t now)
 		+ Str::fromUnsigned(
 			static_cast<unsigned long>(response.status())) + " ("
 		+ client.peer() + ")");
+	if (outcome == StaticHandler::CGI)
+	{
+		startCgi(slot, cgi.scriptPath, cgi.scriptName, cgi.interpreter, now);
+		return;
+	}
 	response.setKeepAlive(keepAlive);
 	response.setHeadOnly(headOnly);
 	client.setKeepAlive(keepAlive);
@@ -426,6 +506,195 @@ void	Server::dispatch(Client &client, std::size_t now)
 	}
 	client.setState(Client::WRITING, now);
 	_poll.setEvents(client.fd(), PollSet::WRITABLE);
+}
+
+void	Server::startCgi(std::size_t slot, const std::string &scriptPath,
+	const std::string &scriptName, const std::string &interpreter,
+	std::size_t now)
+{
+	Client					&client = _clients[slot];
+	const Request			&request = client.parser().request();
+	const Location			&location = client.server()->matchLocation(
+			request.uri().path());
+
+	try
+	{
+		client.cgi().start(request, location, scriptPath, scriptName,
+			interpreter, client.peerHost(), client.localPort());
+	}
+	catch (const Error &error)
+	{
+		Logger::error(std::string("CGI start failed: ") + error.what());
+		cgiFailure(slot, HttpStatus::HTTP_BAD_GATEWAY, now);
+		return;
+	}
+	if (client.cgi().malformed() || client.cgi().outputFd() < 0)
+	{
+		Logger::warn("CGI start left no usable process");
+		cgiFailure(slot, HttpStatus::HTTP_BAD_GATEWAY, now);
+		return;
+	}
+	client.setCgiHeadOnly(request.methodMask() == HttpMethod::HEAD);
+	client.setKeepAlive(request.keepAlive());
+	(void)client.cgi().pumpInput();
+	const int	input = client.cgi().inputFd();
+	const int	output = client.cgi().outputFd();
+
+	if (input >= 0)
+	{
+		_cgiInputs[input] = slot;
+		_poll.add(input, PollSet::WRITABLE);
+	}
+	_cgiOutputs[output] = slot;
+	_poll.add(output, PollSet::READABLE);
+	client.setState(Client::CGI_RUNNING, now);
+	// Watch only hangup/errors on the client socket while the script runs.
+	_poll.setEvents(client.fd(), 0);
+	Logger::debug("CGI " + scriptPath + " started");
+}
+
+void	Server::handleCgiInput(std::size_t slot)
+{
+	CgiHandler	&cgi = _clients[slot].cgi();
+	const int	fd = cgi.inputFd();
+
+	if (fd < 0)
+	{
+		return;
+	}
+	if (!cgi.pumpInput())
+	{
+		_poll.remove(fd);
+		_cgiInputs.erase(fd);
+	}
+}
+
+void	Server::handleCgiOutput(std::size_t slot, std::size_t now)
+{
+	Client		&client = _clients[slot];
+	CgiHandler	&cgi = client.cgi();
+	std::string	body;
+	const bool	read = cgi.readOutput(body);
+
+	if (cgi.malformed())
+	{
+		Logger::warn("CGI produced malformed headers");
+		if (client.cgiHeadSent())
+		{
+			closeClient(slot);
+		}
+		else
+		{
+			cgiFailure(slot, HttpStatus::HTTP_BAD_GATEWAY, now);
+		}
+		return;
+	}
+	if (cgi.headersReady() && !client.cgiHeadSent())
+	{
+		queueCgiHead(slot);
+		if (client.cgiHeadOnly() || !HttpStatus::hasBody(cgi.status()))
+		{
+			unregisterCgi(slot);
+			cgi.stop();
+			client.setKeepAlive(false);
+			client.setState(Client::WRITING, now);
+			_poll.setEvents(client.fd(), PollSet::WRITABLE);
+			return;
+		}
+	}
+	if (!body.empty() && !client.cgiHeadOnly())
+	{
+		appendChunk(client.output(), body);
+	}
+	if (!read)
+	{
+		if (!client.cgiHeadSent())
+		{
+			Logger::warn("CGI ended without a header block");
+			cgiFailure(slot, HttpStatus::HTTP_BAD_GATEWAY, now);
+			return;
+		}
+		finishCgi(slot, now);
+		return;
+	}
+	if (!client.output().empty())
+	{
+		_poll.setEvents(client.fd(), PollSet::WRITABLE);
+	}
+	if (client.output().size() >= CGI_HIGH_WATER)
+	{
+		const int	fd = cgi.outputFd();
+
+		if (fd >= 0)
+		{
+			_poll.setEvents(fd, 0);
+			client.setCgiPaused(true);
+		}
+	}
+}
+
+void	Server::queueCgiHead(std::size_t slot)
+{
+	Client		&client = _clients[slot];
+	CgiHandler	&cgi = client.cgi();
+	Response	response(cgi.status());
+
+	for (std::size_t index = 0; index < cgi.headers().size(); ++index)
+	{
+		response.setHeader(cgi.headers().nameAt(index),
+			cgi.headers().valueAt(index));
+	}
+	if (HttpStatus::hasBody(cgi.status()))
+	{
+		response.setHeader("Transfer-Encoding", "chunked");
+	}
+	response.setKeepAlive(client.keepAlive());
+	response.setHeadOnly(client.cgiHeadOnly());
+	client.output().append(response.head());
+	client.setCgiHeadSent(true);
+}
+
+void	Server::finishCgi(std::size_t slot, std::size_t now)
+{
+	Client		&client = _clients[slot];
+	CgiHandler	&cgi = client.cgi();
+	const bool	hasBody = HttpStatus::hasBody(cgi.status());
+
+	unregisterCgi(slot);
+	cgi.stop();
+	if (hasBody && !client.cgiHeadOnly())
+	{
+		client.output().append("0\r\n\r\n");
+	}
+	client.setState(Client::WRITING, now);
+	_poll.setEvents(client.fd(), PollSet::WRITABLE);
+}
+
+void	Server::unregisterCgi(std::size_t slot)
+{
+	CgiHandler	&cgi = _clients[slot].cgi();
+	const int	input = cgi.inputFd();
+	const int	output = cgi.outputFd();
+
+	if (input >= 0)
+	{
+		_poll.remove(input);
+		_cgiInputs.erase(input);
+	}
+	if (output >= 0)
+	{
+		_poll.remove(output);
+		_cgiOutputs.erase(output);
+	}
+}
+
+void	Server::cgiFailure(std::size_t slot, unsigned status, std::size_t now)
+{
+	Logger::warn("CGI failed: " + Str::fromUnsigned(
+			static_cast<unsigned long>(status)));
+	unregisterCgi(slot);
+	_clients[slot].cgi().stop();
+	respondError(slot, status, now);
 }
 
 void	Server::respondError(std::size_t slot, unsigned status,
@@ -456,6 +725,7 @@ void	Server::closeClient(std::size_t slot)
 	}
 	const int	fd = client.fd();
 
+	unregisterCgi(slot);
 	_poll.remove(fd);
 	_clientSlots.erase(fd);
 	client.close();
@@ -473,6 +743,22 @@ void	Server::expireClients(std::size_t now)
 			continue;
 		}
 		Logger::debug("client timed out: " + client.peer());
+		if (client.state() == Client::CGI_RUNNING)
+		{
+			const bool	sent = client.cgiHeadSent();
+
+			unregisterCgi(slot);
+			client.cgi().stop();
+			if (sent)
+			{
+				closeClient(slot);
+			}
+			else
+			{
+				respondError(slot, HttpStatus::HTTP_GATEWAY_TIMEOUT, now);
+			}
+			continue;
+		}
 		if (client.state() == Client::READING_REQUEST
 			|| client.state() == Client::READING_BODY)
 		{

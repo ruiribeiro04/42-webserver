@@ -19,7 +19,15 @@ public:
 	enum Outcome
 	{
 		COMPLETE = 0,	// response holds the whole reply
-		STREAM			// response holds the head, file holds the payload
+		STREAM,			// response holds the head, file holds the payload
+		CGI				// cgi describes the script to run
+	};
+
+	struct CgiTarget
+	{
+		std::string	scriptPath;
+		std::string	scriptName;
+		std::string	interpreter;
 	};
 
 	StaticHandler(void);
@@ -27,8 +35,11 @@ public:
 	StaticHandler &operator=(const StaticHandler &other);
 	~StaticHandler(void);
 
+	// `cgi` is optional; when provided, a matched script fills it and CGI is
+	// returned instead of opening the file here.
 	Outcome	handle(const Request &request, const ServerConfig &server,
-			const Location &location, Response &response, File &file) const;
+			const Location &location, Response &response, File &file,
+			CgiTarget *cgi = NULL) const;
 
 private:
 	Outcome	redirect(const Location &location, Response &response) const;

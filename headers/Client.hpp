@@ -5,6 +5,7 @@
 # include <string>
 
 # include "Buffer.hpp"
+# include "CgiHandler.hpp"
 # include "File.hpp"
 # include "RequestParser.hpp"
 # include "Socket.hpp"
@@ -24,6 +25,7 @@ public:
 	{
 		READING_REQUEST = 0,
 		READING_BODY,
+		CGI_RUNNING,
 		WRITING,
 		CLOSING,
 		CLOSED
@@ -31,6 +33,7 @@ public:
 
 	static const std::size_t	HEAD_TIMEOUT_MS;
 	static const std::size_t	BODY_TIMEOUT_MS;
+	static const std::size_t	CGI_TIMEOUT_MS;
 	static const std::size_t	WRITE_TIMEOUT_MS;
 	static const std::size_t	MAX_INPUT;
 
@@ -40,7 +43,8 @@ public:
 	// Takes ownership of `socket` (which is left invalid) and starts the
 	// header deadline. The configuration pointer may be NULL in tests.
 	void	open(Socket &socket, const ServerConfig *server,
-			const std::string &peer, std::size_t now);
+			const std::string &peer, std::size_t now,
+			const std::string &peerHost = "", int localPort = 0);
 	void	close(void);
 
 	bool	isOpen(void) const;
@@ -75,6 +79,15 @@ public:
 	bool	hasFile(void) const;
 	bool	streamFile(std::size_t budget);
 
+	// CGI exchange state. The handler owns the child and its pipes.
+	CgiHandler	&cgi(void);
+	bool	cgiHeadSent(void) const;
+	void	setCgiHeadSent(bool sent);
+	bool	cgiPaused(void) const;
+	void	setCgiPaused(bool paused);
+	bool	cgiHeadOnly(void) const;
+	void	setCgiHeadOnly(bool headOnly);
+
 	State	state(void) const;
 	void	setState(State state, std::size_t now);
 
@@ -83,6 +96,8 @@ public:
 
 	const ServerConfig	*server(void) const;
 	const std::string	&peer(void) const;
+	const std::string	&peerHost(void) const;
+	int					localPort(void) const;
 
 private:
 	Client(const Client &other);
@@ -101,6 +116,12 @@ private:
 	bool				_keepAlive;
 	File				_file;
 	std::size_t			_fileRemaining;
+	CgiHandler			_cgi;
+	bool				_cgiHeadSent;
+	bool				_cgiPaused;
+	bool				_cgiHeadOnly;
+	std::string			_peerHost;
+	int					_localPort;
 };
 
 #endif

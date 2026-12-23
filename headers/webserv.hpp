@@ -10,6 +10,8 @@
 # include <signal.h>
 
 # include "Buffer.hpp"
+# include "CgiHandler.hpp"
+# include "CgiProcess.hpp"
 # include "Client.hpp"
 # include "Clock.hpp"
 # include "Config.hpp"
@@ -49,6 +51,7 @@
 # include "UploadHandler.hpp"
 # include "Uri.hpp"
 # include "UriError.hpp"
+# include "Version.hpp"
 
 // Set by the SIGINT/SIGTERM handler; the event loop exits gracefully when it
 // becomes non-zero. Defined once, in srcs/Signals.cpp.

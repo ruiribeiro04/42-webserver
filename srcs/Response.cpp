@@ -2,10 +2,9 @@
 #include "HttpDate.hpp"
 #include "HttpStatus.hpp"
 #include "Str.hpp"
+#include "Version.hpp"
 
 # include <ctime>
-
-static const char *const	SERVER_NAME = "webserv/0.5";
 
 Response::Response(void)
 	: _status(HttpStatus::HTTP_OK), _headers(), _body(), _keepAlive(false),
@@ -107,9 +106,10 @@ std::string	Response::head(void) const
 	}
 	if (!headers.has("Server"))
 	{
-		headers.set("Server", SERVER_NAME);
+		headers.set("Server", Version::STRING);
 	}
-	if (!headers.has("Content-Length") && HttpStatus::hasBody(_status))
+	if (!headers.has("Content-Length") && !headers.has("Transfer-Encoding")
+		&& HttpStatus::hasBody(_status))
 	{
 		headers.set("Content-Length",
 			Str::fromUnsigned(static_cast<unsigned long>(_body.size())));

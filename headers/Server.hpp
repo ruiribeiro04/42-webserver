@@ -60,9 +60,19 @@ private:
 	// Feeds buffered bytes through the parser until the request needs more
 	// input, a response is queued, or the connection fails.
 	bool	processInput(std::size_t slot, std::size_t now);
-	void	dispatch(Client &client, std::size_t now);
+	void	dispatch(std::size_t slot, std::size_t now);
 	void	respondError(std::size_t slot, unsigned status, std::size_t now);
 	void	closeClient(std::size_t slot);
+
+	void	startCgi(std::size_t slot, const std::string &scriptPath,
+			const std::string &scriptName, const std::string &interpreter,
+			std::size_t now);
+	void	handleCgiInput(std::size_t slot);
+	void	handleCgiOutput(std::size_t slot, std::size_t now);
+	void	queueCgiHead(std::size_t slot);
+	void	finishCgi(std::size_t slot, std::size_t now);
+	void	unregisterCgi(std::size_t slot);
+	void	cgiFailure(std::size_t slot, unsigned status, std::size_t now);
 	void	expireClients(std::size_t now);
 
 	std::size_t	freeClientSlot(void) const;
@@ -76,6 +86,8 @@ private:
 	std::size_t			_listenerCount;
 	Client				_clients[SERVER_MAX_CLIENTS];
 	std::map<int, std::size_t>	_clientSlots;
+	std::map<int, std::size_t>	_cgiInputs;
+	std::map<int, std::size_t>	_cgiOutputs;
 	std::size_t			_clientCount;
 	int					_signalFd;
 	bool				_stop;
