@@ -48,6 +48,7 @@ TEST(file, opens_a_regular_file_and_reports_its_size)
 	CHECK(file.isOpen());
 	CHECK(file.fd() >= 0);
 	CHECK_EQ(static_cast<std::size_t>(14), file.size());
+	CHECK(file.modified() > 0);
 }
 
 TEST(file, reads_the_whole_file_in_chunks)

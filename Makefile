@@ -75,13 +75,15 @@ siege: all
 
 test: test-fast $(NAME)
 	@if [ -f tests/integration/run.py ]; then \
-		$(PYTHON) tests/integration/run.py --root $(CURDIR) --reports $(REPORTS_DIR); \
+		$(PYTHON) tests/integration/run.py --root $(CURDIR) \
+			--reports $(REPORTS_DIR) --binary $(NAME); \
 	else \
 		echo "integration suite: not implemented yet (planned for phase 4)"; \
 	fi
 
 test-san:
 	@$(MAKE) --no-print-directory BUILD_DIR=build/sanitize \
+		NAME=build/sanitize/webserv \
 		CXXFLAGS="-g -fno-omit-frame-pointer -fsanitize=address,undefined" \
 		test
 

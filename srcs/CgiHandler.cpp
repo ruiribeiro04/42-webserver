@@ -92,8 +92,23 @@ void	CgiHandler::buildEnvironment(const Request &request,
 	environment.push_back("REQUEST_URI=" + request.target());
 	environment.push_back("QUERY_STRING=" + request.uri().query());
 	environment.push_back("DOCUMENT_ROOT=" + location.root());
+	std::string	scriptFileName = scriptPath;
+
+	// The child chdirs into the script directory; interpreters such as
+	// php-cgi resolve SCRIPT_FILENAME against that working directory, so a
+	// relative configured root needs the basename rather than the full
+	// relative path.
+	if (!scriptFileName.empty() && scriptFileName[0] != '/')
+	{
+		const std::size_t	slash = scriptFileName.find_last_of('/');
+
+		if (slash != std::string::npos)
+		{
+			scriptFileName = scriptFileName.substr(slash + 1);
+		}
+	}
 	environment.push_back("SCRIPT_NAME=" + scriptName);
-	environment.push_back("SCRIPT_FILENAME=" + scriptPath);
+	environment.push_back("SCRIPT_FILENAME=" + scriptFileName);
 	environment.push_back("PATH_INFO=");
 	environment.push_back("PATH_TRANSLATED=");
 	environment.push_back("REMOTE_ADDR=" + peerHost);

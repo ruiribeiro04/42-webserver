@@ -60,8 +60,8 @@ private:
 	Outcome	remove(const Request &request, const ServerConfig &server,
 			const Location &location, Response &response) const;
 
-	void	deliver(Response &response, const File &file,
-			const std::string &path) const;
+	Outcome	deliver(const Request &request, Response &response,
+			const File &file, const std::string &path) const;
 	void	error(const ServerConfig &server, const Location &location,
 			unsigned status, Response &response) const;
 	bool	loadErrorPage(const ServerConfig &server,

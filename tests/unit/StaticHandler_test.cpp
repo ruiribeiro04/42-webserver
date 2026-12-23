@@ -37,6 +37,17 @@ static Request	makeRequest(const std::string &method,
 			Uri(target), "test", 1, 1, headers, "", true, false));
 }
 
+static Request	makeConditionalRequest(const std::string &target,
+	const std::string &etag)
+{
+	Headers	headers;
+
+	headers.add("Host", "test");
+	headers.add("If-None-Match", etag);
+	return (Request("GET", HttpMethod::GET, target, Uri(target), "test",
+			1, 1, headers, "", true, false));
+}
+
 static StaticHandler::Outcome	run(const Config &config,
 	const Request &request, Response &response, File &file)
 {
@@ -334,4 +345,62 @@ TEST(static_handler, delete_of_a_missing_path_is_404)
 	CHECK_EQ(StaticHandler::COMPLETE, run(config,
 			makeUploadRequest("DELETE", "/nope", "", ""), response, file));
 	CHECK_EQ(HttpStatus::HTTP_NOT_FOUND, response.status());
+}
+
+TEST(static_handler, static_files_carry_validators)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+
+	CHECK_EQ(StaticHandler::STREAM, run(config,
+			makeRequest("GET", "/hello.txt"), response, file));
+	std::string	etag;
+	std::string	lastModified;
+
+	CHECK(response.getHeader("ETag", etag));
+	CHECK(etag.size() > 2 && etag[0] == '"');
+	CHECK(response.getHeader("Last-Modified", lastModified));
+	CHECK(lastModified.find("GMT") != std::string::npos);
+}
+
+TEST(static_handler, matching_etag_returns_304)
+{
+	const Config	config = handlerConfig();
+	Response		first;
+	File			file;
+
+	CHECK_EQ(StaticHandler::STREAM, run(config,
+			makeRequest("GET", "/hello.txt"), first, file));
+	std::string	etag;
+
+	CHECK(first.getHeader("ETag", etag));
+	Response	response;
+	File		unused;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeConditionalRequest("/hello.txt", etag), response, unused);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_NOT_MODIFIED, response.status());
+	CHECK(!unused.isOpen());
+	CHECK(response.body().empty());
+}
+
+TEST(static_handler, a_stale_or_absent_etag_streams_the_file)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+
+	CHECK_EQ(StaticHandler::STREAM, run(config,
+			makeConditionalRequest("/hello.txt", "\"nope\""), response,
+			file));
+	CHECK_EQ(HttpStatus::HTTP_OK, response.status());
+
+	Response	star;
+	File		unused;
+
+	CHECK_EQ(StaticHandler::COMPLETE, run(config,
+			makeConditionalRequest("/hello.txt", "*"), star, unused));
+	CHECK_EQ(HttpStatus::HTTP_NOT_MODIFIED, star.status());
 }
