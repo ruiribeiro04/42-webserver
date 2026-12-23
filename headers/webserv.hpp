@@ -31,6 +31,7 @@
 # include "Location.hpp"
 # include "Logger.hpp"
 # include "Mime.hpp"
+# include "Multipart.hpp"
 # include "PathResolver.hpp"
 # include "PercentCodec.hpp"
 # include "PollSet.hpp"
@@ -45,6 +46,7 @@
 # include "StaticHandler.hpp"
 # include "Str.hpp"
 # include "Token.hpp"
+# include "UploadHandler.hpp"
 # include "Uri.hpp"
 # include "UriError.hpp"
 

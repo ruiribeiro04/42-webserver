@@ -19,7 +19,7 @@ TEST(config_files, default_configuration_loads)
 	CHECK_EQ(static_cast<std::size_t>(1), server.listens().size());
 	CHECK_EQ(8080, server.listens()[0].port());
 	CHECK_EQ(std::string("www"), server.root());
-	CHECK_EQ(static_cast<std::size_t>(5), server.locations().size());
+	CHECK_EQ(static_cast<std::size_t>(6), server.locations().size());
 
 	CHECK_EQ(std::string("/upload"),
 		server.matchLocation("/upload/file.txt").prefix());

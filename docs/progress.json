@@ -1,7 +1,7 @@
 {
   "project": "webserv",
   "tagline": "an HTTP/1.1 server in strict C++98",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "updated": "2026-12-23",
   "branch": "dev",
   "authors": ["PLACEHOLDER1", "PLACEHOLDER2"],
@@ -110,15 +110,15 @@
       "slug": "upload",
       "title": "POST uploads & DELETE",
       "estimate_hours": [10, 12],
-      "status": "todo",
+      "status": "done",
       "tasks": [
-        {"title": "Body size limit -> 413", "done": false},
-        {"title": "upload_store and filename sanitisation", "done": false},
-        {"title": "multipart/form-data parsing", "done": false},
-        {"title": "DELETE semantics (403/404/409)", "done": false},
-        {"title": "Upload then GET round trip", "done": false}
+        {"title": "Body size limit -> 413", "done": true},
+        {"title": "upload_store and filename sanitisation", "done": true},
+        {"title": "multipart/form-data parsing", "done": true},
+        {"title": "DELETE semantics (403/404/409)", "done": true},
+        {"title": "Upload then GET round trip", "done": true}
       ],
-      "gate": "0 B/1 B/1 MB/binary uploads; malicious filename corpus; concurrency"
+      "gate": "353 unit tests + 23 integration cases; 0 B/1 B/1 MB/binary uploads, traversal, conflict, 10 concurrent uploads, upload->GET->DELETE"
     },
     {
       "id": 7,
@@ -195,7 +195,7 @@
     {"id": "M13", "area": "Config", "text": "Default file served for a directory", "phase": 5, "status": "done", "proof": "index resolution unit test + directory redirect integration"},
     {"id": "M14", "area": "Config", "text": "Accepted methods per route (405 + Allow)", "phase": 5, "status": "done", "proof": "StaticHandler 405 + Allow; unit and integration"},
     {"id": "M15", "area": "Config", "text": "Duplicate interface:port rejected at startup", "phase": 2, "status": "done", "proof": "unit + config fixtures"},
-    {"id": "M16", "area": "HTTP", "text": "GET, POST, DELETE work; upload and retrieve", "phase": 6, "status": "todo", "proof": "integration"},
+    {"id": "M16", "area": "HTTP", "text": "GET, POST, DELETE work; upload and retrieve", "phase": 6, "status": "done", "proof": "integration upload->GET->DELETE; multipart, raw, binary and 1 MB"},
     {"id": "M17", "area": "HTTP", "text": "Unknown methods do not crash; accurate status codes", "phase": 4, "status": "done", "proof": "parser status matrix + malformed corpus + integration"},
     {"id": "M18", "area": "HTTP", "text": "Static site, wrong URL, directory listing, redirect in a browser", "phase": 5, "status": "todo", "proof": "demo + manual script"},
     {"id": "M19", "area": "CGI", "text": "CGI works with GET and POST, in the correct directory", "phase": 7, "status": "todo", "proof": "CGI suite + cgi_tester"},

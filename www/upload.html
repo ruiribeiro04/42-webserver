@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Upload</title>
+	<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+	<h1>Upload a file</h1>
+	<form action="/upload/" method="post" enctype="multipart/form-data">
+		<p>
+			<input type="file" name="file">
+			<button type="submit">Upload</button>
+		</p>
+	</form>
+	<p>
+		Uploaded files are stored under <code>www/uploads</code> and can be
+		browsed at <a href="/uploads/">/uploads/</a>.
+	</p>
+	<p><a href="/">Back to the index</a></p>
+</body>
+</html>

@@ -6,6 +6,7 @@
 #include "Request.hpp"
 #include "Response.hpp"
 #include "StaticHandler.hpp"
+#include "support/TempDir.hpp"
 
 # include <cstddef>
 # include <string>
@@ -22,6 +23,7 @@ static Config	handlerConfig(void)
 		" location /listing { autoindex on; allow_methods GET HEAD; }"
 		" location /old { return 301 /new; }"
 		" location /post { allow_methods GET POST; }"
+		" location /put { allow_methods PUT; }"
 		"}", "static-test.conf"));
 }
 
@@ -192,7 +194,7 @@ TEST(static_handler, an_allowed_but_unimplemented_method_is_501)
 	Response		response;
 	File			file;
 	const StaticHandler::Outcome	outcome = run(config,
-			makeRequest("POST", "/post"), response, file);
+			makeRequest("PUT", "/put"), response, file);
 
 	CHECK_EQ(StaticHandler::COMPLETE, outcome);
 	CHECK_EQ(HttpStatus::HTTP_NOT_IMPLEMENTED, response.status());
@@ -222,4 +224,114 @@ TEST(static_handler, head_requests_are_handled_like_get)
 	CHECK_EQ(StaticHandler::STREAM, outcome);
 	CHECK_EQ(HttpStatus::HTTP_OK, response.status());
 	CHECK(file.isOpen());
+}
+
+static Request	makeUploadRequest(const std::string &method,
+	const std::string &target, const std::string &body,
+	const std::string &contentType)
+{
+	Headers	headers;
+
+	headers.add("Host", "test");
+	if (!contentType.empty())
+	{
+		headers.add("Content-Type", contentType);
+	}
+	return (Request(method, HttpMethod::fromName(method), target, Uri(target),
+			"test", 1, 1, headers, body, false, false));
+}
+
+static Config	uploadConfig(const TempDir &directory)
+{
+	const std::string	text("server { listen 127.0.0.1:8080; root "
+			+ directory.child("www")
+			+ "; location / { allow_methods GET HEAD POST; }"
+			" location /upload { allow_methods GET POST DELETE;"
+			" upload_store " + directory.child("store") + "; } }");
+
+	return (Config::loadFromString(text, "upload-test.conf"));
+}
+
+TEST(static_handler, post_creates_a_file_and_returns_201)
+{
+	const TempDir	directory;
+
+	CHECK(directory.makeDirectory("www"));
+	CHECK(directory.makeDirectory("store"));
+	const Config	config = uploadConfig(directory);
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeUploadRequest("POST", "/upload/hello.txt", "hi",
+				"text/plain"), response, file);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_CREATED, response.status());
+	CHECK(response.body().find("hello.txt") != std::string::npos);
+	File	stored;
+
+	CHECK_EQ(File::OPENED, stored.openRead(directory.child("store/hello.txt")));
+}
+
+TEST(static_handler, post_to_an_existing_name_is_409)
+{
+	const TempDir	directory;
+
+	CHECK(directory.makeDirectory("www"));
+	CHECK(directory.makeDirectory("store"));
+	const Config	config = uploadConfig(directory);
+	Response		response;
+	File			file;
+
+	CHECK_EQ(StaticHandler::COMPLETE, run(config,
+			makeUploadRequest("POST", "/upload/x", "one", "text/plain"),
+			response, file));
+	CHECK_EQ(StaticHandler::COMPLETE, run(config,
+			makeUploadRequest("POST", "/upload/x", "two", "text/plain"),
+			response, file));
+	CHECK_EQ(HttpStatus::HTTP_CONFLICT, response.status());
+}
+
+TEST(static_handler, delete_removes_a_file_and_returns_204)
+{
+	const TempDir	directory;
+
+	CHECK(directory.makeDirectory("www"));
+	const Config	config = Config::loadFromString(
+			"server { listen 127.0.0.1:8080; root "
+			+ directory.child("www")
+			+ "; location / { allow_methods GET HEAD POST DELETE; } }",
+			"delete-test.conf");
+	Response		response;
+	File			file;
+
+	CHECK_EQ(StaticHandler::COMPLETE, run(config,
+			makeUploadRequest("POST", "/gone.txt", "bye", "text/plain"),
+			response, file));
+	CHECK_EQ(HttpStatus::HTTP_CREATED, response.status());
+	CHECK_EQ(StaticHandler::COMPLETE, run(config,
+			makeUploadRequest("DELETE", "/gone.txt", "", ""),
+			response, file));
+	CHECK_EQ(HttpStatus::HTTP_NO_CONTENT, response.status());
+	File	probe;
+
+	CHECK_EQ(File::MISSING, probe.openRead(directory.child("www/gone.txt")));
+}
+
+TEST(static_handler, delete_of_a_missing_path_is_404)
+{
+	const TempDir	directory;
+
+	CHECK(directory.makeDirectory("www"));
+	const Config	config = Config::loadFromString(
+			"server { listen 127.0.0.1:8080; root "
+			+ directory.child("www")
+			+ "; location / { allow_methods GET HEAD DELETE; } }",
+			"delete-test.conf");
+	Response		response;
+	File			file;
+
+	CHECK_EQ(StaticHandler::COMPLETE, run(config,
+			makeUploadRequest("DELETE", "/nope", "", ""), response, file));
+	CHECK_EQ(HttpStatus::HTTP_NOT_FOUND, response.status());
 }

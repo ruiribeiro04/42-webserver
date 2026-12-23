@@ -44,6 +44,10 @@ private:
 			Response &response, File &file) const;
 	Outcome	listDirectory(const Request &request, const std::string &path,
 			Response &response) const;
+	Outcome	post(const Request &request, const ServerConfig &server,
+			const Location &location, Response &response) const;
+	Outcome	remove(const Request &request, const ServerConfig &server,
+			const Location &location, Response &response) const;
 
 	void	deliver(Response &response, const File &file,
 			const std::string &path) const;
