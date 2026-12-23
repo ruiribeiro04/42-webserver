@@ -31,6 +31,16 @@ public:
 		CLOSED
 	};
 
+	// How the body produced by a CGI is framed on the wire. LENGTH is used
+	// when the script supplied Content-Length, CHUNKED for HTTP/1.1 without
+	// one, and RAW (EOF-delimited, close) for HTTP/1.0 without one.
+	enum CgiFraming
+	{
+		CGI_CHUNKED = 0,
+		CGI_LENGTH,
+		CGI_RAW
+	};
+
 	static const std::size_t	HEAD_TIMEOUT_MS;
 	static const std::size_t	BODY_TIMEOUT_MS;
 	static const std::size_t	CGI_TIMEOUT_MS;
@@ -44,7 +54,8 @@ public:
 	// header deadline. The configuration pointer may be NULL in tests.
 	void	open(Socket &socket, const ServerConfig *server,
 			const std::string &peer, std::size_t now,
-			const std::string &peerHost = "", int localPort = 0);
+			const std::string &peerHost = "", int localPort = 0,
+			int peerPort = 0);
 	void	close(void);
 
 	bool	isOpen(void) const;
@@ -56,9 +67,11 @@ public:
 	bool	readSocket(void);
 
 	// Writes once, only when poll() reported the socket writable. Returns the
-	// number of bytes sent; a fatal write error drops the queued output so the
-	// caller closes the connection.
+	// number of bytes sent. A fatal write error drops the queued output and
+	// sets writeFailed(); the caller must close the connection.
 	std::size_t	flush(void);
+	bool		writeFailed(void) const;
+	bool		inputLimitHit(void) const;
 
 	Buffer	&input(void);
 	Buffer	&output(void);
@@ -88,6 +101,9 @@ public:
 	bool	cgiHeadOnly(void) const;
 	void	setCgiHeadOnly(bool headOnly);
 
+	CgiFraming	cgiFraming(void) const;
+	void		setCgiFraming(CgiFraming framing);
+
 	State	state(void) const;
 	void	setState(State state, std::size_t now);
 
@@ -97,6 +113,7 @@ public:
 	const ServerConfig	*server(void) const;
 	const std::string	&peer(void) const;
 	const std::string	&peerHost(void) const;
+	int					peerPort(void) const;
 	int					localPort(void) const;
 
 private:
@@ -120,8 +137,12 @@ private:
 	bool				_cgiHeadSent;
 	bool				_cgiPaused;
 	bool				_cgiHeadOnly;
+	CgiFraming			_cgiFraming;
 	std::string			_peerHost;
 	int					_localPort;
+	int					_peerPort;
+	bool				_writeFailed;
+	bool				_inputLimitHit;
 };
 
 #endif

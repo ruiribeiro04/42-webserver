@@ -1,22 +1,6 @@
 #include "PercentCodec.hpp"
+#include "Str.hpp"
 #include "UriError.hpp"
-
-static int	hexValue(char character)
-{
-	if (character >= '0' && character <= '9')
-	{
-		return (character - '0');
-	}
-	if (character >= 'a' && character <= 'f')
-	{
-		return (character - 'a' + 10);
-	}
-	if (character >= 'A' && character <= 'F')
-	{
-		return (character - 'A' + 10);
-	}
-	return (-1);
-}
 
 static std::string	decodeImpl(const std::string &input, bool plusIsSpace)
 {
@@ -34,8 +18,8 @@ static std::string	decodeImpl(const std::string &input, bool plusIsSpace)
 			{
 				throw UriError("truncated percent-encoding");
 			}
-			const int	high = hexValue(input[index + 1]);
-			const int	low = hexValue(input[index + 2]);
+			const int	high = Str::hexValue(input[index + 1]);
+			const int	low = Str::hexValue(input[index + 2]);
 
 			if (high < 0 || low < 0)
 			{
@@ -111,13 +95,8 @@ std::string	PercentCodec::encodePath(const std::string &input)
 
 void	PercentCodec::ensureNoControlCharacters(const std::string &value)
 {
-	for (std::size_t index = 0; index < value.size(); ++index)
+	if (Str::containsControl(value))
 	{
-		const unsigned char	byte = static_cast<unsigned char>(value[index]);
-
-		if (byte < 0x20U || byte == 0x7FU)
-		{
-			throw UriError("control character in decoded component");
-		}
+		throw UriError("control character in decoded component");
 	}
 }

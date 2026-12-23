@@ -27,6 +27,11 @@ public:
 	bool	running(void) const;
 	bool	reaped(void) const;
 
+	// True after a pipe write (input) or read (output) failed. EOF is not an
+	// error: only a negative return value sets these flags.
+	bool	inputError(void) const;
+	bool	outputError(void) const;
+
 	int		inputFd(void) const;
 	int		outputFd(void) const;
 
@@ -60,6 +65,8 @@ private:
 	std::string	_body;
 	std::size_t	_offset;
 	bool		_reaped;
+	bool		_inputError;
+	bool		_outputError;
 };
 
 #endif

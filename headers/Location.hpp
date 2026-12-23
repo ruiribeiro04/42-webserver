@@ -13,6 +13,12 @@
 class Location
 {
 public:
+	static const char *const		DEFAULT_ROOT;
+	static const char *const		DEFAULT_INDEX;
+	static const unsigned long		DEFAULT_MAX_BODY;
+
+	static std::vector<std::string>	defaultIndexes(void);
+
 	Location(void);
 	Location(const std::string &prefix, const std::string &root,
 		const std::vector<std::string> &indexes, bool autoindex,

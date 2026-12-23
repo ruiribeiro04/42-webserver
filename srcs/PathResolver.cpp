@@ -1,21 +1,8 @@
 #include "PathResolver.hpp"
+#include "Str.hpp"
 
 const std::size_t	PathResolver::MAX_PATH_LENGTH;
 const std::size_t	PathResolver::MAX_SEGMENT_LENGTH;
-
-static bool	hasControlCharacter(const std::string &value)
-{
-	for (std::size_t index = 0; index < value.size(); ++index)
-	{
-		const unsigned char	byte = static_cast<unsigned char>(value[index]);
-
-		if (byte < 0x20U || byte == 0x7FU)
-		{
-			return (true);
-		}
-	}
-	return (false);
-}
 
 static void	trimTrailingSlashes(std::string &path)
 {
@@ -39,13 +26,13 @@ bool	PathResolver::isSafeSegment(const std::string &segment)
 	{
 		return (false);
 	}
-	return (!hasControlCharacter(segment));
+	return (!Str::containsControl(segment));
 }
 
 bool	PathResolver::join(const std::string &root,
 	const std::vector<std::string> &segments, std::string &result)
 {
-	if (root.empty() || hasControlCharacter(root))
+	if (root.empty() || Str::containsControl(root))
 	{
 		return (false);
 	}

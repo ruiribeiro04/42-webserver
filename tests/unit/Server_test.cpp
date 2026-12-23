@@ -332,6 +332,39 @@ TEST(server, expect_continue_gets_an_interim_response)
 	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
 }
 
+TEST(server, a_malformed_multipart_post_does_not_kill_the_server)
+{
+	const int	port = freePort();
+	const Config	config = Config::loadFromString("server { "
+			+ listenLine(port) + " root www;"
+			" location / { allow_methods GET HEAD POST DELETE; } }",
+			"server-test.conf");
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "POST / HTTP/1.1\r\nHost: test\r\n"
+		"Content-Type: multipart/form-data\r\nContent-Length: 7\r\n"
+		"Connection: close\r\n\r\ngarbage");
+	drive(server);
+	const std::string	bad = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		bad.find("HTTP/1.1 400 Bad Request"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+
+	connectToLoopback(port, client);
+	sendAll(client.get(), "GET / HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
+	drive(server);
+	const std::string	good = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		good.find("HTTP/1.1 200 OK"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
 TEST(server, rejects_a_body_over_the_limit_with_413)
 {
 	const int	port = freePort();

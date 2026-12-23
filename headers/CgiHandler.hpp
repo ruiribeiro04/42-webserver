@@ -27,9 +27,8 @@ public:
 	void	start(const Request &request, const Location &location,
 			const std::string &scriptPath, const std::string &scriptName,
 			const std::string &interpreter, const std::string &peerHost,
-			int localPort);
+			int peerPort, int localPort);
 
-	bool	running(void) const;
 	int		inputFd(void) const;
 	int		outputFd(void) const;
 
@@ -46,6 +45,18 @@ public:
 	unsigned	status(void) const;
 	const Headers	&headers(void) const;
 
+	// A script may frame its own body with Content-Length. EOF remains the
+	// delimiter when the field is absent (or when Transfer-Encoding was used).
+	bool	hasContentLength(void) const;
+	unsigned long	contentLength(void) const;
+	unsigned long	contentRemaining(void) const;
+
+	// EOF is not an error: readOutput returns false in both cases and these
+	// flags tell the caller whether the exchange must be failed instead of
+	// completed.
+	bool	inputError(void) const;
+	bool	outputError(void) const;
+
 	void	stop(void);
 
 private:
@@ -55,7 +66,7 @@ private:
 	void	parseHeaders(const std::string &block);
 	void	buildEnvironment(const Request &request, const Location &location,
 			const std::string &scriptPath, const std::string &scriptName,
-			const std::string &peerHost, int localPort,
+			const std::string &peerHost, int peerPort, int localPort,
 			std::vector<std::string> &environment) const;
 
 	CgiProcess		_process;
@@ -64,6 +75,9 @@ private:
 	bool			_headersReady;
 	bool			_malformed;
 	unsigned		_status;
+	bool			_hasContentLength;
+	unsigned long	_contentLength;
+	unsigned long	_remaining;
 };
 
 #endif

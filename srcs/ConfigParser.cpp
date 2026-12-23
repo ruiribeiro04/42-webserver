@@ -3,17 +3,16 @@
 #include "ConfigLexer.hpp"
 #include "HttpMethod.hpp"
 #include "Listen.hpp"
+#include "Location.hpp"
 #include "Str.hpp"
 #include "Token.hpp"
 
+# include <algorithm>
 # include <cstddef>
 # include <map>
 # include <string>
 # include <vector>
 
-static const char *const		DEFAULT_ROOT = "www";
-static const char *const		DEFAULT_INDEX = "index.html";
-static const unsigned long		DEFAULT_MAX_BODY = 1024UL * 1024UL;
 static const std::size_t		MAX_SERVER_NAME_LENGTH = 253;
 static const int				REDIRECT_CODES[5] = {
 	301, 302, 303, 307, 308
@@ -132,33 +131,6 @@ SeenListen::SeenListen(const Listen &seen, std::size_t seenLine,
 {
 }
 
-static bool	hasControlCharacter(const std::string &value)
-{
-	for (std::size_t index = 0; index < value.size(); ++index)
-	{
-		const unsigned char	byte = static_cast<unsigned char>(value[index]);
-
-		if (byte < 0x20U || byte == 0x7FU)
-		{
-			return (true);
-		}
-	}
-	return (false);
-}
-
-static bool	contains(const std::vector<std::string> &values,
-	const std::string &wanted)
-{
-	for (std::size_t index = 0; index < values.size(); ++index)
-	{
-		if (values[index] == wanted)
-		{
-			return (true);
-		}
-	}
-	return (false);
-}
-
 static bool	hasParentSegment(const std::string &value)
 {
 	const std::vector<std::string>	parts = Str::split(value, '/');
@@ -198,7 +170,7 @@ static void	validateText(const std::string &file, const Token &token,
 		throw ConfigError(file, token.line, token.column,
 			what + " must not be empty");
 	}
-	if (hasControlCharacter(value))
+	if (Str::containsControl(value))
 	{
 		throw ConfigError(file, token.line, token.column,
 			what + " contains a control character");
@@ -395,7 +367,8 @@ static bool	applySetting(Settings &settings, const std::string &file,
 			validateIndex(file, arguments[index], arguments[index].value);
 			const std::string	&name = arguments[index].value;
 
-			if (contains(settings.indexes, name))
+			if (std::find(settings.indexes.begin(), settings.indexes.end(),
+					name) != settings.indexes.end())
 			{
 				throw ConfigError(file, arguments[index].line,
 					arguments[index].column, "duplicate index entry");
@@ -519,7 +492,9 @@ static bool	applySetting(Settings &settings, const std::string &file,
 			const std::string	extension =
 				Str::toLowerAscii(arguments[index].value);
 
-			if (contains(settings.cgiExtensions, extension))
+			if (std::find(settings.cgiExtensions.begin(),
+					settings.cgiExtensions.end(), extension)
+				!= settings.cgiExtensions.end())
 			{
 				throw ConfigError(file, arguments[index].line,
 					arguments[index].column,
@@ -570,14 +545,6 @@ static bool	applySetting(Settings &settings, const std::string &file,
 	return (false);
 }
 
-static std::vector<std::string>	defaultIndexes(void)
-{
-	std::vector<std::string>	indexes;
-
-	indexes.push_back(DEFAULT_INDEX);
-	return (indexes);
-}
-
 static void	mergeErrorPages(std::vector<ErrorPage> &base,
 	const std::vector<ErrorPage> &overrides)
 {
@@ -615,7 +582,7 @@ static Resolved	resolve(const Settings &own, const Resolved *parent)
 	}
 	else
 	{
-		result.root = DEFAULT_ROOT;
+		result.root = Location::DEFAULT_ROOT;
 	}
 
 	if (own.hasIndexes)
@@ -628,7 +595,7 @@ static Resolved	resolve(const Settings &own, const Resolved *parent)
 	}
 	else
 	{
-		result.indexes = defaultIndexes();
+		result.indexes = Location::defaultIndexes();
 	}
 
 	if (own.hasAutoindex)
@@ -663,7 +630,7 @@ static Resolved	resolve(const Settings &own, const Resolved *parent)
 	}
 	else
 	{
-		result.maxBody = DEFAULT_MAX_BODY;
+		result.maxBody = Location::DEFAULT_MAX_BODY;
 	}
 
 	if (own.hasUploadStore)
@@ -922,7 +889,8 @@ void	ConfigParserState::parseServerNames(ServerBuilder &server,
 		const std::string	name =
 			Str::toLowerAscii(arguments[index].value);
 
-		if (contains(server.names, name))
+		if (std::find(server.names.begin(), server.names.end(), name)
+			!= server.names.end())
 		{
 			throw ConfigError(_file, arguments[index].line,
 				arguments[index].column, "duplicate server_name");

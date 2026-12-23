@@ -77,6 +77,30 @@ TEST(response, an_explicit_content_length_is_not_overwritten)
 		countOf(wire, "Content-Length:"));
 }
 
+TEST(response, frameless_omits_content_length)
+{
+	Response	response;
+
+	response.setFrameless(true);
+	const std::string	wire = response.serialize();
+
+	CHECK(wire.find("Content-Length:") == std::string::npos);
+	CHECK(wire.find("Transfer-Encoding:") == std::string::npos);
+}
+
+TEST(response, add_header_preserves_duplicates)
+{
+	Response	response;
+
+	response.addHeader("Set-Cookie", "a=1");
+	response.addHeader("Set-Cookie", "b=2");
+	const std::string	wire = response.serialize();
+
+	CHECK_EQ(static_cast<std::size_t>(2), countOf(wire, "Set-Cookie:"));
+	CHECK(wire.find("\r\nSet-Cookie: a=1\r\n") != std::string::npos);
+	CHECK(wire.find("\r\nSet-Cookie: b=2\r\n") != std::string::npos);
+}
+
 TEST(response, set_header_replaces_a_previous_field)
 {
 	Response	response;

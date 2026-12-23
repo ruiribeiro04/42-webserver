@@ -33,5 +33,10 @@ int	main(int argc, char **argv)
 		std::cerr << "webserv: " << error.what() << "\n";
 		return (1);
 	}
+	catch (...)
+	{
+		std::cerr << "webserv: unknown fatal error\n";
+		return (1);
+	}
 	return (0);
 }

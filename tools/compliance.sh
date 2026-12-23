@@ -113,13 +113,31 @@ fi
 
 echo "compliance: forbidden constructs"
 
-forbidden='\b(sigaction|accept4|sendfile|mkstemp|SO_REUSEPORT)\b'
+forbidden='\b(sigaction|accept4|sendfile|mkstemp|SO_REUSEPORT|getnameinfo|sysconf|close_range)\b'
 hits="$(grep -rnE "$forbidden" srcs headers 2>/dev/null || true)"
 if [ -n "$hits" ]; then
 	fail "forbidden system call / flag in srcs/ or headers/"
 	printf '%s\n' "$hits" | sed 's/^/        /'
 else
 	ok "no forbidden system calls"
+fi
+
+banned_c='\b(memset|memcpy|memmove|strcpy|strcat|strlen|sprintf|snprintf|atoi|atol|malloc|calloc|realloc|free)[[:space:]]*\('
+hits="$(grep -rnE "$banned_c" srcs headers 2>/dev/null || true)"
+if [ -n "$hits" ]; then
+	fail "forbidden C library function in srcs/ or headers/"
+	printf '%s\n' "$hits" | sed 's/^/        /'
+else
+	ok "no forbidden C library functions"
+fi
+
+errno_io='SystemError[[:space:]]*\([[:space:]]*"(read|write|send|recv)"[[:space:]]*,[[:space:]]*errno'
+hits="$(grep -rnE "$errno_io" srcs headers 2>/dev/null || true)"
+if [ -n "$hits" ]; then
+	fail "errno inspected after a readiness-driven read/write"
+	printf '%s\n' "$hits" | sed 's/^/        /'
+else
+	ok "no errno after read/write"
 fi
 
 libs="$(grep -rnE '#[[:space:]]*include[[:space:]]*[<"](boost|curl|openssl|zlib)' srcs headers 2>/dev/null || true)"

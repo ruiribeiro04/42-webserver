@@ -51,10 +51,13 @@ private:
 	Server &operator=(const Server &other);
 
 	void	openListeners(void);
+	void	pauseListeners(void);
+	void	resumeListeners(void);
 	void	handleAccept(std::size_t listener, std::size_t now);
 	// Returns false when the client was closed while reading.
 	bool	handleReadable(std::size_t slot, std::size_t now);
 	void	handleWritable(std::size_t slot, std::size_t now);
+	void	handleWritableOnce(std::size_t slot, std::size_t now);
 	void	finishResponse(std::size_t slot, std::size_t now);
 
 	// Feeds buffered bytes through the parser until the request needs more
@@ -67,7 +70,7 @@ private:
 	void	startCgi(std::size_t slot, const std::string &scriptPath,
 			const std::string &scriptName, const std::string &interpreter,
 			std::size_t now);
-	void	handleCgiInput(std::size_t slot);
+	void	handleCgiInput(std::size_t slot, std::size_t now);
 	void	handleCgiOutput(std::size_t slot, std::size_t now);
 	void	queueCgiHead(std::size_t slot);
 	void	finishCgi(std::size_t slot, std::size_t now);
@@ -91,6 +94,7 @@ private:
 	std::size_t			_clientCount;
 	int					_signalFd;
 	bool				_stop;
+	bool				_acceptPaused;
 };
 
 #endif

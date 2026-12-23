@@ -2,20 +2,13 @@
 #include "HttpMethod.hpp"
 #include "Str.hpp"
 
-static std::vector<std::string>	defaultIndexes(void)
-{
-	std::vector<std::string>	indexes;
-
-	indexes.push_back("index.html");
-	return (indexes);
-}
-
 ServerConfig::ServerConfig(void)
-	: _listens(), _serverNames(), _root("www"), _indexes(defaultIndexes()),
-	_autoindex(false), _methods(HttpMethod::DEFAULT_METHODS), _uploadStore(),
-	_clientMaxBodySize(1024UL * 1024UL), _errorPages(), _cgiExtensions(),
-	_cgiInterpreters(), _defaultCgiInterpreter(), _locations(),
-	_defaultLocation(buildDefaultLocation())
+	: _listens(), _serverNames(), _root(Location::DEFAULT_ROOT),
+	_indexes(Location::defaultIndexes()), _autoindex(false),
+	_methods(HttpMethod::DEFAULT_METHODS), _uploadStore(),
+	_clientMaxBodySize(Location::DEFAULT_MAX_BODY), _errorPages(),
+	_cgiExtensions(), _cgiInterpreters(), _defaultCgiInterpreter(),
+	_locations(), _defaultLocation(buildDefaultLocation())
 {
 }
 

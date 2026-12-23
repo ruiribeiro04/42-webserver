@@ -196,6 +196,35 @@ TEST(str, parse_size_detects_overflow)
 	CHECK_EQ(5UL, result);
 }
 
+TEST(str, contains_control_respects_the_tab_option)
+{
+	CHECK(Str::containsControl(std::string("a\001b")));
+	CHECK(Str::containsControl(std::string("a\tb")));
+	CHECK(!Str::containsControl(std::string("a\tb"), true));
+	CHECK(Str::containsControl(std::string("a\177b")));
+	CHECK(!Str::containsControl("plain"));
+}
+
+TEST(str, hex_value_decodes_both_cases)
+{
+	CHECK_EQ(0, Str::hexValue('0'));
+	CHECK_EQ(9, Str::hexValue('9'));
+	CHECK_EQ(10, Str::hexValue('a'));
+	CHECK_EQ(15, Str::hexValue('F'));
+	CHECK_EQ(-1, Str::hexValue('g'));
+	CHECK_EQ(-1, Str::hexValue('%'));
+}
+
+TEST(str, base_name_and_parent_path)
+{
+	CHECK_EQ(std::string("c.txt"), Str::baseName("a/b/c.txt"));
+	CHECK_EQ(std::string("c.txt"), Str::baseName("c.txt"));
+	CHECK_EQ(std::string(""), Str::baseName("a/b/"));
+	CHECK_EQ(std::string("a/b"), Str::parentPath("a/b/c.txt"));
+	CHECK_EQ(std::string("."), Str::parentPath("c.txt"));
+	CHECK_EQ(std::string("/"), Str::parentPath("/c.txt"));
+}
+
 TEST(str, from_unsigned_round_trip)
 {
 	const unsigned long	maximum = std::numeric_limits<unsigned long>::max();

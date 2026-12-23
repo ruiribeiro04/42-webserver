@@ -51,6 +51,13 @@ public:
 	// symlinks are refused, so a route can never erase outside its root.
 	static bool	erase(const std::string &path);
 
+	// True when `path` is `root` or lexically below it, and every directory
+	// between the two is a real directory (not a symlink). `root` itself is
+	// trusted configuration. The final component is checked by openRead(),
+	// create() and erase(). A missing intermediate component is not a symlink
+	// escape, so it is accepted and reported as MISSING by the caller.
+	static bool	isContained(const std::string &root, const std::string &path);
+
 	void	swap(File &other);
 
 private:

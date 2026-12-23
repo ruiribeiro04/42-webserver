@@ -4,6 +4,7 @@
 #include "Multipart.hpp"
 #include "PathResolver.hpp"
 #include "Query.hpp"
+#include "Str.hpp"
 #include "UriError.hpp"
 
 # include <cstddef>
@@ -11,21 +12,6 @@
 # include <vector>
 
 # include <unistd.h>
-
-static std::string	parentOf(const std::string &path)
-{
-	const std::size_t	slash = path.find_last_of('/');
-
-	if (slash == std::string::npos)
-	{
-		return (".");
-	}
-	if (slash == 0)
-	{
-		return ("/");
-	}
-	return (path.substr(0, slash));
-}
 
 static std::string	lastSegment(const Request &request)
 {
@@ -71,14 +57,9 @@ bool	UploadHandler::safeFileName(const std::string &raw, std::string &clean)
 	{
 		return (false);
 	}
-	for (std::size_t index = 0; index < base.size(); ++index)
+	if (Str::containsControl(base))
 	{
-		const unsigned char	byte = static_cast<unsigned char>(base[index]);
-
-		if (byte < 0x20U || byte == 0x7FU)
-		{
-			return (false);
-		}
+		return (false);
 	}
 	clean = base;
 	return (true);
@@ -115,6 +96,9 @@ UploadHandler::Outcome	UploadHandler::storeMultipart(const Request &request,
 	{
 		return (FORBIDDEN);
 	}
+	const std::string	jail = location.hasUploadStore()
+		? location.uploadStore() : location.root();
+
 	for (std::size_t index = 0; index < parts.size(); ++index)
 	{
 		std::string	name;
@@ -123,7 +107,7 @@ UploadHandler::Outcome	UploadHandler::storeMultipart(const Request &request,
 		{
 			return (BAD_REQUEST);
 		}
-		const Outcome	result = writeFile(directory + "/" + name,
+		const Outcome	result = writeFile(jail, directory + "/" + name,
 				parts[index].data);
 
 		if (result != OK)
@@ -165,7 +149,10 @@ UploadHandler::Outcome	UploadHandler::storeBody(const Request &request,
 	{
 		return (FORBIDDEN);
 	}
-	const Outcome	result = writeFile(directory + "/" + name, request.body());
+	const std::string	jail = location.hasUploadStore()
+		? location.uploadStore() : location.root();
+	const Outcome	result = writeFile(jail, directory + "/" + name,
+			request.body());
 
 	if (result != OK)
 	{
@@ -206,18 +193,22 @@ bool	UploadHandler::targetFor(const Request &request,
 		{
 			isDirectory = probe.open(path);
 		}
-		directory = isDirectory ? path : parentOf(path);
+		directory = isDirectory ? path : Str::parentPath(path);
 		return (true);
 	}
-	directory = parentOf(path);
+	directory = Str::parentPath(path);
 	return (true);
 }
 
-UploadHandler::Outcome	UploadHandler::writeFile(const std::string &path,
-	const std::string &data) const
+UploadHandler::Outcome	UploadHandler::writeFile(const std::string &jail,
+	const std::string &path, const std::string &data) const
 {
 	File	file;
 
+	if (!File::isContained(jail, path))
+	{
+		return (FORBIDDEN);
+	}
 	switch (file.create(path))
 	{
 	case File::OPENED:
@@ -254,6 +245,10 @@ UploadHandler::Outcome	UploadHandler::remove(const Request &request,
 	if (!PathResolver::join(location.root(), request.uri().segments(), path))
 	{
 		return (NOT_FOUND);
+	}
+	if (!File::isContained(location.root(), path))
+	{
+		return (FORBIDDEN);
 	}
 	File	file;
 

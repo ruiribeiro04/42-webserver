@@ -4,7 +4,9 @@
 # include <cerrno>
 # include <utility>
 
-PollSet::PollSet(void) : _descriptors(), _positions(), _ready()
+PollSet::PollSet(void)
+	: _descriptors(), _generations(), _positions(), _ready(),
+	_nextGeneration(1)
 {
 }
 
@@ -31,13 +33,24 @@ void	PollSet::add(int fd, int events)
 	_positions.insert(std::make_pair(fd, _descriptors.size()));
 	try
 	{
-		_descriptors.push_back(entry);
+		_generations.push_back(_nextGeneration);
 	}
 	catch (...)
 	{
 		_positions.erase(fd);
 		throw;
 	}
+	try
+	{
+		_descriptors.push_back(entry);
+	}
+	catch (...)
+	{
+		_generations.pop_back();
+		_positions.erase(fd);
+		throw;
+	}
+	++_nextGeneration;
 }
 
 bool	PollSet::remove(int fd)
@@ -54,9 +67,11 @@ bool	PollSet::remove(int fd)
 	if (position != last)
 	{
 		_descriptors[position] = _descriptors[last];
+		_generations[position] = _generations[last];
 		_positions[_descriptors[position].fd] = position;
 	}
 	_descriptors.pop_back();
+	_generations.pop_back();
 	_positions.erase(found);
 	return (true);
 }
@@ -110,6 +125,7 @@ std::size_t	PollSet::wait(int timeoutMilliseconds)
 
 			entry.fd = _descriptors[index].fd;
 			entry.events = _descriptors[index].revents;
+			entry.generation = _generations[index];
 			_ready.push_back(entry);
 		}
 		return (_ready.size());
@@ -119,6 +135,22 @@ std::size_t	PollSet::wait(int timeoutMilliseconds)
 std::size_t	PollSet::readyCount(void) const
 {
 	return (_ready.size());
+}
+
+bool	PollSet::isCurrent(std::size_t index) const
+{
+	if (index >= _ready.size())
+	{
+		throw Error("PollSet: ready index out of range");
+	}
+	const std::map<int, std::size_t>::const_iterator	found =
+		_positions.find(_ready[index].fd);
+
+	if (found == _positions.end())
+	{
+		return (false);
+	}
+	return (_generations[found->second] == _ready[index].generation);
 }
 
 int	PollSet::readyFd(std::size_t index) const
@@ -159,6 +191,7 @@ bool	PollSet::isInvalid(std::size_t index) const
 void	PollSet::clear(void)
 {
 	_descriptors.clear();
+	_generations.clear();
 	_positions.clear();
 	_ready.clear();
 }

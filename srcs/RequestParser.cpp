@@ -10,7 +10,8 @@
 # include <cstddef>
 # include <string>
 
-const std::size_t	RequestParser::MAX_HEAD_SIZE = 8UL * 1024UL;
+const std::size_t	RequestParser::MAX_REQUEST_LINE = 8UL * 1024UL;
+const std::size_t	RequestParser::MAX_HEAD_SIZE = 16UL * 1024UL;
 const std::size_t	RequestParser::MAX_HEADER_COUNT = 100;
 const std::size_t	RequestParser::MAX_CHUNK_LINE = 1024;
 const std::size_t	RequestParser::MAX_TRAILER_COUNT = 100;
@@ -35,23 +36,6 @@ static bool	allDigits(const std::string &value)
 		}
 	}
 	return (true);
-}
-
-static int	hexValue(char character)
-{
-	if (character >= '0' && character <= '9')
-	{
-		return (character - '0');
-	}
-	if (character >= 'a' && character <= 'f')
-	{
-		return (character - 'a' + 10);
-	}
-	if (character >= 'A' && character <= 'F')
-	{
-		return (character - 'A' + 10);
-	}
-	return (-1);
 }
 
 static bool	isAlphaNumeric(unsigned char byte)
@@ -104,22 +88,6 @@ static bool	isToken(const std::string &value)
 		}
 	}
 	return (true);
-}
-
-// Bytes below 0x20 (except the horizontal tab) and 0x7F are never valid in a
-// field value or a request target.
-static bool	hasControlCharacter(const std::string &value)
-{
-	for (std::size_t index = 0; index < value.size(); ++index)
-	{
-		const unsigned char	byte = static_cast<unsigned char>(value[index]);
-
-		if ((byte < 0x20U && byte != '\t') || byte == 0x7FU)
-		{
-			return (true);
-		}
-	}
-	return (false);
 }
 
 static bool	isHostCharacter(unsigned char byte)
@@ -258,7 +226,7 @@ static unsigned long	parseChunkSizeValue(const std::string &text)
 
 	for (std::size_t index = 0; index < text.size(); ++index)
 	{
-		const int	digit = hexValue(text[index]);
+		const int	digit = Str::hexValue(text[index]);
 
 		if (digit < 0)
 		{
@@ -380,7 +348,7 @@ bool	RequestParser::consumeHead(Buffer &input)
 
 		if (_stage == REQUEST_LINE)
 		{
-			if (!nextLine(input, line, MAX_HEAD_SIZE,
+			if (!nextLine(input, line, MAX_REQUEST_LINE,
 					HttpStatus::HTTP_URI_TOO_LONG, "request line"))
 			{
 				return (false);
@@ -533,7 +501,7 @@ void	RequestParser::parseHeader(const std::string &line)
 	}
 	const std::string	value = Str::trim(line.substr(colon + 1));
 
-	if (hasControlCharacter(value))
+	if (Str::containsControl(value, true))
 	{
 		throw HttpError(HttpStatus::HTTP_BAD_REQUEST,
 			"control character in a header value");

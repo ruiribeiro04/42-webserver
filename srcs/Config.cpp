@@ -31,11 +31,6 @@ Config::~Config(void)
 {
 }
 
-const std::vector<ServerConfig>	&Config::servers(void) const
-{
-	return (_servers);
-}
-
 std::size_t	Config::size(void) const
 {
 	return (_servers.size());

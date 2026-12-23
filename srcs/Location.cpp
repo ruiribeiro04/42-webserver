@@ -2,21 +2,18 @@
 #include "HttpMethod.hpp"
 #include "Str.hpp"
 
-static const char *const	DEFAULT_ROOT = "www";
-static const char *const	DEFAULT_INDEX = "index.html";
-static const unsigned long	DEFAULT_MAX_BODY = 1024UL * 1024UL;
+# include <algorithm>
 
-static bool	contains(const std::vector<std::string> &values,
-	const std::string &wanted)
+const char *const		Location::DEFAULT_ROOT = "www";
+const char *const		Location::DEFAULT_INDEX = "index.html";
+const unsigned long		Location::DEFAULT_MAX_BODY = 1024UL * 1024UL;
+
+std::vector<std::string>	Location::defaultIndexes(void)
 {
-	for (std::size_t index = 0; index < values.size(); ++index)
-	{
-		if (values[index] == wanted)
-		{
-			return (true);
-		}
-	}
-	return (false);
+	std::vector<std::string>	indexes;
+
+	indexes.push_back(DEFAULT_INDEX);
+	return (indexes);
 }
 
 Location::Location(void)
@@ -196,7 +193,8 @@ bool	Location::cgiInterpreterForPath(const std::string &path,
 	{
 		return (false);
 	}
-	if (!contains(_cgiExtensions, extension))
+	if (std::find(_cgiExtensions.begin(), _cgiExtensions.end(), extension)
+		== _cgiExtensions.end())
 	{
 		return (false);
 	}

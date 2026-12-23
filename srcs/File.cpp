@@ -115,7 +115,8 @@ std::size_t	File::read(char *buffer, std::size_t capacity)
 
 	if (count < 0)
 	{
-		throw SystemError("read", errno);
+		// Never inspect errno after a read: report a generic I/O failure.
+		throw SystemError("read", EIO);
 	}
 	return (static_cast<std::size_t>(count));
 }
@@ -179,7 +180,8 @@ void	File::write(const char *data, std::size_t length)
 
 		if (count <= 0)
 		{
-			throw SystemError("write", errno);
+			// Same rule as read(): no errno inspection after the write.
+			throw SystemError("write", EIO);
 		}
 		written += static_cast<std::size_t>(count);
 	}
@@ -200,4 +202,85 @@ bool	File::erase(const std::string &path)
 		return (false);
 	}
 	return (std::remove(path.c_str()) == 0);
+}
+
+// Walk the components that follow `root` and reject a symlink (or a non
+// directory) before the last one. This closes the escape through a symlinked
+// intermediate directory that O_NOFOLLOW on the final component cannot see.
+bool	File::isContained(const std::string &root, const std::string &path)
+{
+	if (root.empty() || path.empty())
+	{
+		return (false);
+	}
+
+	std::string	base(root);
+
+	while (base.size() > 1 && base[base.size() - 1] == '/')
+	{
+		base.erase(base.size() - 1);
+	}
+	if (path == base)
+	{
+		return (true);
+	}
+	if (path.size() <= base.size()
+		|| path.compare(0, base.size(), base) != 0)
+	{
+		return (false);
+	}
+	if (base != "/" && path[base.size()] != '/')
+	{
+		return (false);
+	}
+
+	std::size_t	start = base == "/" ? 0 : base.size();
+
+	while (start < path.size())
+	{
+		while (start < path.size() && path[start] == '/')
+		{
+			++start;
+		}
+		if (start >= path.size())
+		{
+			break;
+		}
+		const std::size_t	slash = path.find('/', start);
+		const std::size_t	end = slash == std::string::npos ? path.size() : slash;
+		std::size_t			next = end;
+
+		while (next < path.size() && path[next] == '/')
+		{
+			++next;
+		}
+		if (next >= path.size())
+		{
+			// Final component: openRead/create/erase checks it with
+			// O_NOFOLLOW or lstat.
+			break;
+		}
+		const std::string	component = path.substr(start, end - start);
+
+		if (component == "." || component == "..")
+		{
+			return (false);
+		}
+
+		struct stat	info;
+		const std::string	prefix(path, 0, end);
+
+		if (::lstat(prefix.c_str(), &info) != 0)
+		{
+			// A missing path is not an escape; let the caller report
+			// MISSING. Any other failure is refused.
+			return (errno == ENOENT || errno == ENOTDIR);
+		}
+		if (S_ISLNK(info.st_mode) || !S_ISDIR(info.st_mode))
+		{
+			return (false);
+		}
+		start = next;
+	}
+	return (true);
 }

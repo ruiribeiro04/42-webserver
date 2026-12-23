@@ -8,19 +8,20 @@
 
 Response::Response(void)
 	: _status(HttpStatus::HTTP_OK), _headers(), _body(), _keepAlive(false),
-	_headOnly(false)
+	_headOnly(false), _frameless(false)
 {
 }
 
 Response::Response(unsigned status)
 	: _status(status), _headers(), _body(), _keepAlive(false),
-	_headOnly(false)
+	_headOnly(false), _frameless(false)
 {
 }
 
 Response::Response(const Response &other)
 	: _status(other._status), _headers(other._headers), _body(other._body),
-	_keepAlive(other._keepAlive), _headOnly(other._headOnly)
+	_keepAlive(other._keepAlive), _headOnly(other._headOnly),
+	_frameless(other._frameless)
 {
 }
 
@@ -33,6 +34,7 @@ Response &Response::operator=(const Response &other)
 		_body = other._body;
 		_keepAlive = other._keepAlive;
 		_headOnly = other._headOnly;
+		_frameless = other._frameless;
 	}
 	return (*this);
 }
@@ -54,6 +56,11 @@ unsigned	Response::status(void) const
 void	Response::setHeader(const std::string &name, const std::string &value)
 {
 	_headers.set(name, value);
+}
+
+void	Response::addHeader(const std::string &name, const std::string &value)
+{
+	_headers.add(name, value);
 }
 
 bool	Response::hasHeader(const std::string &name) const
@@ -96,6 +103,11 @@ bool	Response::headOnly(void) const
 	return (_headOnly);
 }
 
+void	Response::setFrameless(bool frameless)
+{
+	_frameless = frameless;
+}
+
 std::string	Response::head(void) const
 {
 	Headers	headers(_headers);
@@ -108,7 +120,8 @@ std::string	Response::head(void) const
 	{
 		headers.set("Server", Version::STRING);
 	}
-	if (!headers.has("Content-Length") && !headers.has("Transfer-Encoding")
+	if (!_frameless && !headers.has("Content-Length")
+		&& !headers.has("Transfer-Encoding")
 		&& HttpStatus::hasBody(_status))
 	{
 		headers.set("Content-Length",

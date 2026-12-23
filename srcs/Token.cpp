@@ -39,12 +39,6 @@ bool	Token::isWord(const std::string &word) const
 	return (type == TOKEN_WORD && value == word);
 }
 
-bool	Token::isPunctuation(void) const
-{
-	return (type == TOKEN_LBRACE || type == TOKEN_RBRACE
-		|| type == TOKEN_SEMICOLON);
-}
-
 const char	*tokenTypeName(TokenType type)
 {
 	switch (type)

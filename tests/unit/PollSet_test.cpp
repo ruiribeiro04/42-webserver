@@ -235,6 +235,25 @@ TEST(poll_set, snapshot_survives_structural_changes)
 	CHECK_EQ(static_cast<std::size_t>(0), set.readyCount());
 }
 
+TEST(poll_set, generation_rejects_a_reused_descriptor)
+{
+	TestPipeGroup	group(1);
+	PollSet			set;
+
+	set.add(group.readEnd(0), PollSet::READABLE);
+	CHECK_EQ(static_cast<std::size_t>(1),
+		write(group.writeEnd(0), "a", 1));
+	CHECK_EQ(static_cast<std::size_t>(1), set.wait(0));
+	CHECK(set.isCurrent(0));
+
+	CHECK(set.remove(group.readEnd(0)));
+	set.add(group.readEnd(0), PollSet::READABLE);
+	CHECK(!set.isCurrent(0));
+
+	CHECK_EQ(static_cast<std::size_t>(1), set.wait(0));
+	CHECK(set.isCurrent(0));
+}
+
 TEST(poll_set, snapshot_accessors_are_bounds_checked)
 {
 	PollSet	set;
@@ -246,6 +265,7 @@ TEST(poll_set, snapshot_accessors_are_bounds_checked)
 	CHECK_THROWS(set.isHangup(0), Error);
 	CHECK_THROWS(set.hasError(0), Error);
 	CHECK_THROWS(set.isInvalid(0), Error);
+	CHECK_THROWS(set.isCurrent(0), Error);
 }
 
 TEST(poll_set, clear_forgets_everything)

@@ -25,6 +25,9 @@ public:
 
 	// Replaces an existing field with the same name (case-insensitive).
 	void		setHeader(const std::string &name, const std::string &value);
+
+	// Appends a field, preserving duplicates (Set-Cookie, Warning, ...).
+	void		addHeader(const std::string &name, const std::string &value);
 	bool		hasHeader(const std::string &name) const;
 	bool		getHeader(const std::string &name, std::string &value) const;
 
@@ -39,6 +42,10 @@ public:
 	void		setHeadOnly(bool headOnly);
 	bool		headOnly(void) const;
 
+	// HTTP/1.0 EOF-delimited CGI output: no Content-Length is added even
+	// when the status normally carries a body.
+	void		setFrameless(bool frameless);
+
 	std::string	head(void) const;
 	std::string	serialize(void) const;
 
@@ -48,6 +55,7 @@ private:
 	std::string	_body;
 	bool		_keepAlive;
 	bool		_headOnly;
+	bool		_frameless;
 };
 
 #endif

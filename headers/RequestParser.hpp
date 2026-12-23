@@ -23,6 +23,7 @@
 class RequestParser
 {
 public:
+	static const std::size_t	MAX_REQUEST_LINE;
 	static const std::size_t	MAX_HEAD_SIZE;
 	static const std::size_t	MAX_HEADER_COUNT;
 	static const std::size_t	MAX_CHUNK_LINE;
@@ -84,7 +85,6 @@ private:
 	void	parseTarget(const std::string &target);
 	void	parseHeader(const std::string &line);
 	void	finishHead(void);
-	void	finishChunkSize(const std::string &line);
 	void	completeRequest(void);
 	void	buildRequest(void);
 	void	ensureBodyRoom(unsigned long additional) const;

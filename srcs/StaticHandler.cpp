@@ -1,5 +1,4 @@
 #include "StaticHandler.hpp"
-#include <unistd.h>
 
 #include "Directory.hpp"
 #include "Html.hpp"
@@ -19,6 +18,8 @@
 # include <string>
 # include <vector>
 
+# include <unistd.h>
+
 static const std::size_t	ERROR_PAGE_LIMIT = 1024UL * 1024UL;
 static const std::size_t	READ_CHUNK = 65536;
 
@@ -36,13 +37,6 @@ static std::string	htmlPage(const std::string &title,
 	page += extra;
 	page += "</body>\n</html>\n";
 	return (page);
-}
-
-static std::string	baseName(const std::string &path)
-{
-	const std::size_t	slash = path.find_last_of('/');
-
-	return (slash == std::string::npos ? path : path.substr(slash + 1));
 }
 
 // If-None-Match is a comma-separated list; weak validators ("W/") compare
@@ -83,7 +77,7 @@ static bool	resolveInterpreter(const Location &location,
 	{
 		return (false);
 	}
-	interpreter = baseName(path);
+	interpreter = Str::baseName(path);
 	return (true);
 }
 
@@ -125,7 +119,8 @@ StaticHandler::Outcome	StaticHandler::handle(const Request &request,
 		std::string	path;
 
 		if (PathResolver::join(location.root(), request.uri().segments(),
-				path))
+				path)
+			&& File::isContained(location.root(), path))
 		{
 			std::string	interpreter;
 
@@ -271,6 +266,11 @@ StaticHandler::Outcome	StaticHandler::servePath(const Request &request,
 	const ServerConfig &server, const Location &location,
 	const std::string &path, Response &response, File &file) const
 {
+	if (!File::isContained(location.root(), path))
+	{
+		error(server, location, HttpStatus::HTTP_FORBIDDEN, response);
+		return (COMPLETE);
+	}
 	const File::OpenResult	result = file.openRead(path);
 
 	if (result == File::DIRECTORY)
@@ -339,7 +339,8 @@ StaticHandler::Outcome	StaticHandler::serveDirectory(const Request &request,
 			indexPath += "/";
 		}
 		indexPath += indexes[index];
-		if (candidate.openRead(indexPath) != File::OPENED)
+		if (!File::isContained(location.root(), indexPath)
+			|| candidate.openRead(indexPath) != File::OPENED)
 		{
 			continue;
 		}
@@ -464,7 +465,8 @@ bool	StaticHandler::loadErrorPage(const ServerConfig &server,
 	{
 		const Uri	uri(configured);
 
-		if (!PathResolver::join(server.root(), uri.segments(), path))
+		if (!PathResolver::join(server.root(), uri.segments(), path)
+			|| !File::isContained(server.root(), path))
 		{
 			return (false);
 		}

@@ -15,6 +15,10 @@ public:
 	static std::string	toLowerAscii(const std::string &value);
 	static std::string	toUpperAscii(const std::string &value);
 
+	static bool	containsControl(const std::string &value,
+			bool allowTab = false);
+	static int	hexValue(char character);
+
 	static bool	equalsIgnoreCase(const std::string &left,
 			const std::string &right);
 	static bool	startsWith(const std::string &value,
@@ -26,6 +30,11 @@ public:
 	// ("a,,b" -> 3 fields).
 	static std::vector<std::string>	split(const std::string &value,
 			char delimiter);
+
+	// Last path component ("" for a trailing slash) and its parent ("." for
+	// a bare name, "/" for a top-level path).
+	static std::string	baseName(const std::string &path);
+	static std::string	parentPath(const std::string &path);
 
 	// Strict unsigned decimal parsing: digits only, no sign, no spaces, no
 	// overflow. The output is untouched on failure.

@@ -19,8 +19,6 @@ public:
 	static const int	MIN_CODE;
 	static const int	MAX_CODE;
 
-	static bool	isValidCode(int code);
-
 private:
 	int			_code;
 	std::string	_path;

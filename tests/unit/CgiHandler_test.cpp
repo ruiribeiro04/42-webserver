@@ -84,7 +84,7 @@ TEST(cgi_handler, parses_headers_and_the_body)
 	std::string		contentType;
 
 	handler.start(makeRequest("GET", "/cgi/hello.sh?a=1", ""), location,
-		script, "/cgi/hello.sh", "/bin/sh", "127.0.0.1", 8080);
+		script, "/cgi/hello.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
 	CHECK(handler.outputFd() >= 0);
 	CHECK(!handler.pumpInput());
 	CHECK_EQ(std::string("hello"), runCgi(handler));
@@ -107,7 +107,7 @@ TEST(cgi_handler, forwards_a_cgi_status)
 
 	handler.start(makeRequest("GET", "/cgi/status.sh", ""),
 		config.serverAt(0).matchLocation("/cgi"), script,
-		"/cgi/status.sh", "/bin/sh", "127.0.0.1", 8080);
+		"/cgi/status.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
 	CHECK_EQ(std::string("missing"), runCgi(handler));
 	CHECK_EQ(static_cast<unsigned>(404), handler.status());
 }
@@ -117,16 +117,69 @@ TEST(cgi_handler, builds_the_standard_environment)
 	const TempDir	directory;
 	const std::string	script = writeScript(directory, "env.sh",
 			"printf 'Content-Type: text/plain\\r\\n\\r\\n'\n"
-			"printf '%s|%s|%s|%s' \"$REQUEST_METHOD\" \"$QUERY_STRING\" "
-			"\"$HTTP_X_TEST\" \"$CONTENT_LENGTH\"\n");
+			"printf '%s|%s|%s|%s|%s|%s' \"$REQUEST_METHOD\" \"$QUERY_STRING\" "
+			"\"$HTTP_X_TEST\" \"$CONTENT_LENGTH\" \"$REMOTE_PORT\" "
+			"\"$SERVER_PROTOCOL\"\n");
 	const Config	config = cgiConfig(directory);
 	CgiHandler		handler;
 
 	handler.start(makeRequest("POST", "/cgi/env.sh?q=1", "abcd"),
 		config.serverAt(0).matchLocation("/cgi"), script,
-		"/cgi/env.sh", "/bin/sh", "127.0.0.1", 8080);
-	CHECK_EQ(std::string("POST|q=1|one|4"), runCgi(handler));
+		"/cgi/env.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
+	CHECK_EQ(std::string("POST|q=1|one|4|54321|HTTP/1.1"),
+		runCgi(handler));
 	CHECK(handler.headersReady());
+}
+
+TEST(cgi_handler, honours_a_script_content_length)
+{
+	const TempDir	directory;
+	const std::string	script = writeScript(directory, "length.sh",
+			"printf 'Content-Type: text/plain\\r\\nContent-Length: 5"
+			"\\r\\n\\r\\nhelloEXTRA'\n");
+	const Config	config = cgiConfig(directory);
+	CgiHandler		handler;
+
+	handler.start(makeRequest("GET", "/cgi/length.sh", ""),
+		config.serverAt(0).matchLocation("/cgi"), script,
+		"/cgi/length.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
+	CHECK_EQ(std::string("hello"), runCgi(handler));
+	CHECK(handler.hasContentLength());
+	CHECK_EQ(static_cast<unsigned long>(5), handler.contentLength());
+	CHECK_EQ(static_cast<unsigned long>(0), handler.contentRemaining());
+}
+
+TEST(cgi_handler, keeps_duplicate_cookies)
+{
+	const TempDir	directory;
+	const std::string	script = writeScript(directory, "cookies.sh",
+			"printf 'Content-Type: text/plain\\r\\n"
+			"Set-Cookie: a=1\\r\\nSet-Cookie: b=2\\r\\n\\r\\nok'\n");
+	const Config	config = cgiConfig(directory);
+	CgiHandler		handler;
+
+	handler.start(makeRequest("GET", "/cgi/cookies.sh", ""),
+		config.serverAt(0).matchLocation("/cgi"), script,
+		"/cgi/cookies.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
+	CHECK_EQ(std::string("ok"), runCgi(handler));
+	CHECK_EQ(static_cast<std::size_t>(2),
+		handler.headers().count("Set-Cookie"));
+}
+
+TEST(cgi_handler, rejects_an_invalid_script_content_length)
+{
+	const TempDir	directory;
+	const std::string	script = writeScript(directory, "badlen.sh",
+			"printf 'Content-Type: text/plain\\r\\nContent-Length: x"
+			"\\r\\n\\r\\nx'\n");
+	const Config	config = cgiConfig(directory);
+	CgiHandler		handler;
+
+	handler.start(makeRequest("GET", "/cgi/badlen.sh", ""),
+		config.serverAt(0).matchLocation("/cgi"), script,
+		"/cgi/badlen.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
+	(void)runCgi(handler);
+	CHECK(handler.malformed());
 }
 
 TEST(cgi_handler, marks_a_malformed_header_block)
@@ -139,7 +192,7 @@ TEST(cgi_handler, marks_a_malformed_header_block)
 
 	handler.start(makeRequest("GET", "/cgi/bad.sh", ""),
 		config.serverAt(0).matchLocation("/cgi"), script,
-		"/cgi/bad.sh", "/bin/sh", "127.0.0.1", 8080);
+		"/cgi/bad.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
 	(void)runCgi(handler);
 	CHECK(handler.malformed());
 	CHECK(!handler.headersReady());
@@ -155,7 +208,7 @@ TEST(cgi_handler, end_of_output_without_headers_is_not_ready)
 
 	handler.start(makeRequest("GET", "/cgi/empty.sh", ""),
 		config.serverAt(0).matchLocation("/cgi"), script,
-		"/cgi/empty.sh", "/bin/sh", "127.0.0.1", 8080);
+		"/cgi/empty.sh", "/bin/sh", "127.0.0.1", 54321, 8080);
 	(void)runCgi(handler);
 	CHECK(!handler.headersReady());
 	CHECK(!handler.malformed());

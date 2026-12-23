@@ -30,7 +30,6 @@ struct Token
 	~Token(void);
 
 	bool	isWord(const std::string &word) const;
-	bool	isPunctuation(void) const;
 };
 
 const char	*tokenTypeName(TokenType type);

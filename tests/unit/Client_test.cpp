@@ -7,6 +7,8 @@
 # include <cstddef>
 # include <string>
 
+# include <signal.h>
+
 TEST(client, default_is_closed)
 {
 	const Client	client;
@@ -63,6 +65,23 @@ TEST(client, flush_writes_the_output_buffer)
 	CHECK_EQ(static_cast<ssize_t>(5), ::read(pair.second().get(), buffer, 5));
 	CHECK_EQ(std::string("hello"), std::string(buffer, 5));
 	CHECK_EQ(static_cast<std::size_t>(0), client.flush());
+}
+
+TEST(client, flush_marks_a_fatal_write_error)
+{
+	TestSocketPair	pair;
+	Client			client;
+
+	client.open(pair.first(), NULL, "peer", 0);
+	client.output().append("hello");
+	pair.second().close();
+	::signal(SIGPIPE, SIG_IGN);
+	CHECK_EQ(static_cast<std::size_t>(0), client.flush());
+	::signal(SIGPIPE, SIG_DFL);
+	CHECK(client.writeFailed());
+	CHECK(client.output().empty());
+	client.close();
+	CHECK(!client.writeFailed());
 }
 
 TEST(client, every_state_has_its_own_deadline)

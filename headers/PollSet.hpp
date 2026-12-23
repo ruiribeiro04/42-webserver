@@ -25,8 +25,9 @@ public:
 
 	struct Ready
 	{
-		int		fd;
-		short	events;
+		int			fd;
+		short		events;
+		std::size_t	generation;
 	};
 
 	PollSet(void);
@@ -54,6 +55,11 @@ public:
 
 	std::size_t	readyCount(void) const;
 
+	// True when the snapshot entry still refers to the current registration
+	// of that descriptor. A handler that closes a client and lets a new one
+	// reuse the fd cannot be confused with a stale ready entry.
+	bool		isCurrent(std::size_t index) const;
+
 	// All accessors throw Error for an out-of-range snapshot index.
 	int			readyFd(std::size_t index) const;
 	short		readyEvents(std::size_t index) const;
@@ -73,8 +79,10 @@ private:
 	const Ready	&readyAt(std::size_t index) const;
 
 	std::vector<struct pollfd>	_descriptors;
+	std::vector<std::size_t>	_generations;
 	std::map<int, std::size_t>	_positions;
 	std::vector<Ready>			_ready;
+	std::size_t					_nextGeneration;
 };
 
 #endif

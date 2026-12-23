@@ -5,6 +5,8 @@
 # include <cstddef>
 # include <string>
 
+# include <unistd.h>
+
 static const char *const	FIXTURES = "tests/fixtures/static/";
 
 static std::string	readAll(const std::string &path)
@@ -177,6 +179,24 @@ TEST(file, create_reports_an_existing_directory)
 
 	CHECK(directory.makeDirectory("sub"));
 	CHECK_EQ(File::EXISTS, file.create(directory.child("sub")));
+}
+
+TEST(file, containment_rejects_a_symlinked_intermediate_directory)
+{
+	TempDir		directory;
+	const std::string	jail = directory.child("jail");
+	const std::string	real = directory.child("real");
+
+	CHECK(directory.makeDirectory("jail"));
+	CHECK(directory.makeDirectory("real"));
+	CHECK(::symlink(real.c_str(), directory.child("jail/link").c_str())
+		== 0);
+	CHECK(File::isContained(jail, jail + "/real/file.txt"));
+	CHECK(File::isContained(jail, jail + "/missing/file.txt"));
+	CHECK(!File::isContained(jail, jail + "/link/file.txt"));
+	CHECK(!File::isContained(jail, jail + "/../outside.txt"));
+	CHECK(!File::isContained(jail, jail + "x/file.txt"));
+	CHECK(File::isContained(jail, jail));
 }
 
 TEST(file, erase_removes_only_regular_files)

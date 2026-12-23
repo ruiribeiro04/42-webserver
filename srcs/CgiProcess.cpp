@@ -2,6 +2,7 @@
 
 #include "CgiProcess.hpp"
 #include "Error.hpp"
+#include "Str.hpp"
 
 # include <cerrno>
 # include <cstddef>
@@ -17,32 +18,6 @@
 static const std::size_t	WRITE_CHUNK = 65536;
 static const std::size_t	READ_CHUNK = 65536;
 
-static std::string	directoryOf(const std::string &path)
-{
-	const std::size_t	slash = path.find_last_of('/');
-
-	if (slash == std::string::npos)
-	{
-		return (".");
-	}
-	if (slash == 0)
-	{
-		return ("/");
-	}
-	return (path.substr(0, slash));
-}
-
-static std::string	baseNameOf(const std::string &path)
-{
-	const std::size_t	slash = path.find_last_of('/');
-
-	if (slash == std::string::npos)
-	{
-		return (path);
-	}
-	return (path.substr(slash + 1));
-}
-
 static void	setNonBlocking(int fd)
 {
 	const int	flags = ::fcntl(fd, F_GETFL, 0);
@@ -51,32 +26,24 @@ static void	setNonBlocking(int fd)
 	{
 		(void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 	}
-	(void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
-// The child must not keep the server's listeners or client sockets open, or a
-// closed connection would stay half-alive through the CGI. The subject does
-// not whitelist close_range, so walk the descriptor table once.
-static void	closeExtraDescriptors(int keepFirst, int keepSecond)
+// Every descriptor owned by the server is opened with FD_CLOEXEC. The four
+// pipe ends inherit the flag across fork(), so execve() closes them; dup2()
+// into stdin/stdout clears it on the two descriptors the script needs.
+static void	setCloseOnExec(int fd)
 {
-	long	maximum = ::sysconf(_SC_OPEN_MAX);
+	const int	flags = ::fcntl(fd, F_GETFD, 0);
 
-	if (maximum < 0 || maximum > 4096)
+	if (flags < 0 || ::fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0)
 	{
-		maximum = 4096;
-	}
-	for (int fd = 3; fd < maximum; ++fd)
-	{
-		if (fd != keepFirst && fd != keepSecond)
-		{
-			::close(fd);
-		}
+		throw SystemError("fcntl(F_SETFD)", errno);
 	}
 }
 
 CgiProcess::CgiProcess(void)
 	: _pid(-1), _input(-1), _output(-1), _body(), _offset(0),
-	_reaped(false)
+	_reaped(false), _inputError(false), _outputError(false)
 {
 }
 
@@ -102,6 +69,21 @@ void	CgiProcess::start(const std::string &interpreter,
 		::close(inputPipe[1]);
 		throw SystemError("pipe", errno);
 	}
+	try
+	{
+		setCloseOnExec(inputPipe[0]);
+		setCloseOnExec(inputPipe[1]);
+		setCloseOnExec(outputPipe[0]);
+		setCloseOnExec(outputPipe[1]);
+	}
+	catch (...)
+	{
+		::close(inputPipe[0]);
+		::close(inputPipe[1]);
+		::close(outputPipe[0]);
+		::close(outputPipe[1]);
+		throw;
+	}
 	const int	child = ::fork();
 
 	if (child < 0)
@@ -120,13 +102,12 @@ void	CgiProcess::start(const std::string &interpreter,
 		{
 			::_exit(127);
 		}
-		closeExtraDescriptors(STDIN_FILENO, STDOUT_FILENO);
-		if (::chdir(directoryOf(scriptPath).c_str()) != 0)
+		if (::chdir(Str::parentPath(scriptPath).c_str()) != 0)
 		{
 			::_exit(127);
 		}
 
-		const std::string	script(baseNameOf(scriptPath));
+		const std::string	script(Str::baseName(scriptPath));
 		char *const	argv[3] = {
 			const_cast<char *>(interpreter.c_str()),
 			const_cast<char *>(script.c_str()),
@@ -153,6 +134,8 @@ void	CgiProcess::start(const std::string &interpreter,
 	_body = body;
 	_offset = 0;
 	_reaped = false;
+	_inputError = false;
+	_outputError = false;
 	setNonBlocking(_input);
 	setNonBlocking(_output);
 }
@@ -165,6 +148,16 @@ bool	CgiProcess::running(void) const
 bool	CgiProcess::reaped(void) const
 {
 	return (_reaped);
+}
+
+bool	CgiProcess::inputError(void) const
+{
+	return (_inputError);
+}
+
+bool	CgiProcess::outputError(void) const
+{
+	return (_outputError);
 }
 
 int	CgiProcess::inputFd(void) const
@@ -216,6 +209,9 @@ bool	CgiProcess::pumpInput(void)
 
 	if (count <= 0)
 	{
+		// A zero or negative write cannot make progress. No errno inspection:
+		// the exchange is failed and the owner tears it down.
+		_inputError = true;
 		closeInput();
 		return (false);
 	}
@@ -244,8 +240,13 @@ bool	CgiProcess::readOutput(char *buffer, std::size_t capacity,
 
 	if (got <= 0)
 	{
-		// Leave the descriptor open so the owner can unregister it from poll
-		// before stop() closes it; closing here would leave a stale entry.
+		// 0 is EOF; a negative value is a read failure. Leave the descriptor
+		// open so the owner can unregister it from poll before stop() closes
+		// it; closing here would leave a stale entry.
+		if (got < 0)
+		{
+			_outputError = true;
+		}
 		return (false);
 	}
 	count = static_cast<std::size_t>(got);

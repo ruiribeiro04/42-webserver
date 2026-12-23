@@ -318,6 +318,41 @@ TEST(upload_handler, removing_a_directory_is_a_conflict)
 			location));
 }
 
+TEST(upload_handler, an_intermediate_symlink_cannot_receive_an_upload)
+{
+	const TempDir	directory;
+	makeLayout(directory);
+	CHECK(directory.makeDirectory("outside"));
+	CHECK(::symlink(directory.child("outside").c_str(),
+			directory.child("www/link").c_str()) == 0);
+	const Config	config = uploadConfig(directory, false);
+	const Location	&location = config.serverAt(0).matchLocation("/link");
+	UploadHandler	handler;
+	std::vector<std::string>	saved;
+
+	CHECK_EQ(UploadHandler::FORBIDDEN, handler.store(makePost("/link/new.txt",
+				"payload", "text/plain"), location, saved));
+	File	probe;
+
+	CHECK_EQ(File::MISSING,
+		probe.openRead(directory.child("outside/new.txt")));
+}
+
+TEST(upload_handler, an_intermediate_symlink_cannot_be_deleted)
+{
+	const TempDir	directory;
+	makeLayout(directory);
+	CHECK(directory.makeDirectory("outside"));
+	CHECK(::symlink(directory.child("outside").c_str(),
+			directory.child("www/link").c_str()) == 0);
+	const Config	config = uploadConfig(directory, false);
+	UploadHandler	handler;
+	const Location	&location = config.serverAt(0).matchLocation("/link");
+
+	CHECK_EQ(UploadHandler::FORBIDDEN,
+		handler.remove(makeDelete("/link/victim.txt"), location));
+}
+
 TEST(upload_handler, removing_a_symlink_is_forbidden)
 {
 	const TempDir	directory;

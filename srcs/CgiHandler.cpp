@@ -68,7 +68,8 @@ static bool	isRequestSpecificHeader(const std::string &name)
 
 CgiHandler::CgiHandler(void)
 	: _process(), _headerBytes(), _headers(), _headersReady(false),
-	_malformed(false), _status(HttpStatus::HTTP_OK)
+	_malformed(false), _status(HttpStatus::HTTP_OK),
+	_hasContentLength(false), _contentLength(0), _remaining(0)
 {
 }
 
@@ -79,12 +80,19 @@ CgiHandler::~CgiHandler(void)
 void	CgiHandler::buildEnvironment(const Request &request,
 	const Location &location, const std::string &scriptPath,
 	const std::string &scriptName, const std::string &peerHost,
-	int localPort, std::vector<std::string> &environment) const
+	int peerPort, int localPort, std::vector<std::string> &environment) const
 {
+	std::string	protocol("HTTP/");
+
+	protocol += Str::fromUnsigned(static_cast<unsigned long>(
+			request.majorVersion()));
+	protocol += ".";
+	protocol += Str::fromUnsigned(static_cast<unsigned long>(
+			request.minorVersion()));
 	environment.clear();
 	environment.push_back(ENV_GATEWAY);
 	environment.push_back(std::string("SERVER_SOFTWARE=") + Version::STRING);
-	environment.push_back("SERVER_PROTOCOL=HTTP/1.1");
+	environment.push_back("SERVER_PROTOCOL=" + protocol);
 	environment.push_back("SERVER_NAME=" + hostWithoutPort(request.host()));
 	environment.push_back("SERVER_PORT=" + Str::fromUnsigned(
 			static_cast<unsigned long>(localPort)));
@@ -112,6 +120,8 @@ void	CgiHandler::buildEnvironment(const Request &request,
 	environment.push_back("PATH_INFO=");
 	environment.push_back("PATH_TRANSLATED=");
 	environment.push_back("REMOTE_ADDR=" + peerHost);
+	environment.push_back("REMOTE_PORT=" + Str::fromUnsigned(
+			static_cast<unsigned long>(peerPort)));
 	environment.push_back("CONTENT_LENGTH=" + Str::fromUnsigned(
 			static_cast<unsigned long>(request.body().size())));
 	environment.push_back("REDIRECT_STATUS=200");
@@ -159,13 +169,16 @@ void	CgiHandler::buildEnvironment(const Request &request,
 void	CgiHandler::start(const Request &request, const Location &location,
 	const std::string &scriptPath, const std::string &scriptName,
 	const std::string &interpreter, const std::string &peerHost,
-	int localPort)
+	int peerPort, int localPort)
 {
 	_headerBytes.clear();
 	_headers = Headers();
 	_headersReady = false;
 	_malformed = false;
 	_status = HttpStatus::HTTP_OK;
+	_hasContentLength = false;
+	_contentLength = 0;
+	_remaining = 0;
 	if (interpreter.empty() || scriptPath.empty())
 	{
 		_malformed = true;
@@ -175,13 +188,8 @@ void	CgiHandler::start(const Request &request, const Location &location,
 	std::vector<std::string>	environment;
 
 	buildEnvironment(request, location, scriptPath, scriptName, peerHost,
-		localPort, environment);
+		peerPort, localPort, environment);
 	_process.start(interpreter, scriptPath, environment, request.body());
-}
-
-bool	CgiHandler::running(void) const
-{
-	return (_process.running());
 }
 
 int	CgiHandler::inputFd(void) const
@@ -211,11 +219,25 @@ bool	CgiHandler::readOutput(std::string &body)
 	}
 	if (!_process.readOutput(buffer, sizeof(buffer), count))
 	{
+		// EOF and a read failure both return false; the flag distinguishes
+		// them for the caller without inspecting errno.
 		return (false);
 	}
 	if (_headersReady)
 	{
-		body.assign(buffer, count);
+		if (_hasContentLength)
+		{
+			const std::size_t	remaining =
+				static_cast<std::size_t>(_remaining);
+			const std::size_t	take = count < remaining ? count : remaining;
+
+			body.assign(buffer, take);
+			_remaining -= static_cast<unsigned long>(take);
+		}
+		else
+		{
+			body.assign(buffer, count);
+		}
 		return (true);
 	}
 	_headerBytes.append(buffer, count);
@@ -247,6 +269,16 @@ bool	CgiHandler::readOutput(std::string &body)
 	}
 	_headerBytes.clear();
 	parseHeaders(block);
+	if (_malformed || !_hasContentLength)
+	{
+		return (true);
+	}
+	const std::size_t	remaining =
+		static_cast<std::size_t>(_remaining);
+	const std::size_t	take = body.size() < remaining ? body.size() : remaining;
+
+	body.resize(take);
+	_remaining -= static_cast<unsigned long>(take);
 	return (true);
 }
 
@@ -298,8 +330,21 @@ void	CgiHandler::parseHeaders(const std::string &block)
 				}
 				_status = static_cast<unsigned>(code);
 			}
-			else if (Str::equalsIgnoreCase(name, "Content-Length")
-				|| Str::equalsIgnoreCase(name, "Transfer-Encoding")
+			else if (Str::equalsIgnoreCase(name, "Content-Length"))
+			{
+				unsigned long	length = 0;
+
+				if (_hasContentLength
+					|| !Str::parseUnsigned(value, length))
+				{
+					_malformed = true;
+					return;
+				}
+				_hasContentLength = true;
+				_contentLength = length;
+				_remaining = length;
+			}
+			else if (Str::equalsIgnoreCase(name, "Transfer-Encoding")
 				|| Str::equalsIgnoreCase(name, "Connection"))
 			{
 				// The server frames the response itself.
@@ -340,6 +385,31 @@ unsigned	CgiHandler::status(void) const
 const Headers	&CgiHandler::headers(void) const
 {
 	return (_headers);
+}
+
+bool	CgiHandler::hasContentLength(void) const
+{
+	return (_hasContentLength);
+}
+
+unsigned long	CgiHandler::contentLength(void) const
+{
+	return (_contentLength);
+}
+
+unsigned long	CgiHandler::contentRemaining(void) const
+{
+	return (_remaining);
+}
+
+bool	CgiHandler::inputError(void) const
+{
+	return (_process.inputError());
+}
+
+bool	CgiHandler::outputError(void) const
+{
+	return (_process.outputError());
 }
 
 void	CgiHandler::stop(void)

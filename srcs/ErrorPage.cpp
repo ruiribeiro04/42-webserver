@@ -40,8 +40,3 @@ const std::string	&ErrorPage::path(void) const
 {
 	return (_path);
 }
-
-bool	ErrorPage::isValidCode(int code)
-{
-	return (code >= MIN_CODE && code <= MAX_CODE);
-}

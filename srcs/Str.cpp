@@ -70,6 +70,38 @@ std::string	Str::toUpperAscii(const std::string &value)
 	return (result);
 }
 
+bool	Str::containsControl(const std::string &value, bool allowTab)
+{
+	for (std::size_t index = 0; index < value.size(); ++index)
+	{
+		const unsigned char	byte = static_cast<unsigned char>(value[index]);
+
+		if (byte == 0x7FU || (byte < 0x20U
+				&& !(allowTab && byte == '\t')))
+		{
+			return (true);
+		}
+	}
+	return (false);
+}
+
+int	Str::hexValue(char character)
+{
+	if (character >= '0' && character <= '9')
+	{
+		return (character - '0');
+	}
+	if (character >= 'a' && character <= 'f')
+	{
+		return (character - 'a' + 10);
+	}
+	if (character >= 'A' && character <= 'F')
+	{
+		return (character - 'A' + 10);
+	}
+	return (-1);
+}
+
 bool	Str::equalsIgnoreCase(const std::string &left,
 	const std::string &right)
 {
@@ -123,6 +155,28 @@ std::vector<std::string>	Str::split(const std::string &value, char delimiter)
 		parts.push_back(value.substr(start, position - start));
 		start = position + 1;
 	}
+}
+
+std::string	Str::baseName(const std::string &path)
+{
+	const std::size_t	slash = path.find_last_of('/');
+
+	return (slash == std::string::npos ? path : path.substr(slash + 1));
+}
+
+std::string	Str::parentPath(const std::string &path)
+{
+	const std::size_t	slash = path.find_last_of('/');
+
+	if (slash == std::string::npos)
+	{
+		return (".");
+	}
+	if (slash == 0)
+	{
+		return ("/");
+	}
+	return (path.substr(0, slash));
 }
 
 bool	Str::parseUnsigned(const std::string &value, unsigned long &result)

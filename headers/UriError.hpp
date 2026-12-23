@@ -1,9 +1,9 @@
 #ifndef WEBSERV_URIERROR_HPP
 # define WEBSERV_URIERROR_HPP
 
-# include "Error.hpp"
-
 # include <string>
+
+# include "Error.hpp"
 
 // Raised when a request target cannot be decoded safely. The request parser
 // turns this into a 400 response.

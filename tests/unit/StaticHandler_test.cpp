@@ -11,6 +11,8 @@
 # include <cstddef>
 # include <string>
 
+# include <unistd.h>
+
 static Config	handlerConfig(void)
 {
 	return (Config::loadFromString(
@@ -218,6 +220,27 @@ TEST(static_handler, symlinks_are_forbidden)
 	File			file;
 	const StaticHandler::Outcome	outcome = run(config,
 			makeRequest("GET", "/link-out"), response, file);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_FORBIDDEN, response.status());
+	CHECK(!file.isOpen());
+}
+
+TEST(static_handler, an_intermediate_symlink_is_forbidden)
+{
+	TempDir		directory;
+	CHECK(directory.makeDirectory("www"));
+	CHECK(directory.makeDirectory("outside"));
+	CHECK(::symlink(directory.child("outside").c_str(),
+			directory.child("www/link").c_str()) == 0);
+	const Config	config = Config::loadFromString("server {"
+			" listen 127.0.0.1:8080; root " + directory.child("www")
+			+ "; location / { allow_methods GET HEAD; } }",
+			"static-test.conf");
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/link/secret.txt"), response, file);
 
 	CHECK_EQ(StaticHandler::COMPLETE, outcome);
 	CHECK_EQ(HttpStatus::HTTP_FORBIDDEN, response.status());

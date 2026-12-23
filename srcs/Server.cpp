@@ -14,6 +14,7 @@
 
 # include <cerrno>
 # include <climits>
+# include <exception>
 # include <string>
 
 const int	Server::POLL_TIMEOUT_MS = 200;
@@ -55,25 +56,22 @@ static void	appendChunk(Buffer &output, const std::string &data)
 // body too large). The handler/response engine produces every other reply.
 static std::string	errorResponse(unsigned status)
 {
+	Response	response(status);
 	std::string	body(Str::fromUnsigned(static_cast<unsigned long>(status)));
-	std::string	response("HTTP/1.1 ");
 
 	body += " ";
 	body += HttpStatus::reason(status);
 	body += "\n";
-	response += Str::fromUnsigned(static_cast<unsigned long>(status));
-	response += " ";
-	response += HttpStatus::reason(status);
-	response += "\r\nContent-Type: text/plain\r\nContent-Length: ";
-	response += Str::fromUnsigned(static_cast<unsigned long>(body.size()));
-	response += "\r\nConnection: close\r\n\r\n";
-	response += body;
-	return (response);
+	response.setHeader("Content-Type", "text/plain");
+	response.setBody(body);
+	response.setKeepAlive(false);
+	return (response.serialize());
 }
 
 Server::Server(const Config &config)
 	: _config(config), _poll(), _listenerCount(0), _clientSlots(),
-	_cgiInputs(), _cgiOutputs(), _clientCount(0), _signalFd(-1), _stop(false)
+	_cgiInputs(), _cgiOutputs(), _clientCount(0), _signalFd(-1), _stop(false),
+	_acceptPaused(false)
 {
 }
 
@@ -150,6 +148,12 @@ bool	Server::step(int timeoutMilliseconds, std::size_t now)
 
 	for (std::size_t index = 0; index < ready && !_stop; ++index)
 	{
+		// A previous handler may have closed a descriptor that the kernel
+		// reused for a later connection; the snapshot generation rejects it.
+		if (!_poll.isCurrent(index))
+		{
+			continue;
+		}
 		const int	fd = _poll.readyFd(index);
 
 		if (fd == _signalFd)
@@ -183,7 +187,7 @@ bool	Server::step(int timeoutMilliseconds, std::size_t now)
 		{
 			if (_clients[cgiInput->second].isOpen())
 			{
-				handleCgiInput(cgiInput->second);
+				handleCgiInput(cgiInput->second, now);
 			}
 			continue;
 		}
@@ -248,6 +252,24 @@ std::size_t	Server::clientCount(void) const
 	return (_clientCount);
 }
 
+void	Server::pauseListeners(void)
+{
+	for (std::size_t index = 0; index < _listenerCount; ++index)
+	{
+		_poll.setEvents(_listeners[index].fd(), 0);
+	}
+	_acceptPaused = true;
+}
+
+void	Server::resumeListeners(void)
+{
+	for (std::size_t index = 0; index < _listenerCount; ++index)
+	{
+		_poll.setEvents(_listeners[index].fd(), PollSet::READABLE);
+	}
+	_acceptPaused = false;
+}
+
 void	Server::handleAccept(std::size_t listener, std::size_t now)
 {
 	for (;;)
@@ -265,7 +287,10 @@ void	Server::handleAccept(std::size_t listener, std::size_t now)
 			if (error.errorNumber() == EMFILE
 				|| error.errorNumber() == ENFILE)
 			{
+				// The listener would stay readable and spin; stop watching it
+				// until a client closes and frees a descriptor.
 				Logger::error("accept: out of file descriptors");
+				pauseListeners();
 			}
 			else
 			{
@@ -281,8 +306,9 @@ void	Server::handleAccept(std::size_t listener, std::size_t now)
 
 		if (slot == SERVER_MAX_CLIENTS)
 		{
-			Logger::warn("connection dropped: client limit reached");
-			continue;
+			Logger::warn("accept paused: client limit reached");
+			pauseListeners();
+			return;
 		}
 		std::string	peer = peerHost;
 
@@ -292,7 +318,7 @@ void	Server::handleAccept(std::size_t listener, std::size_t now)
 			peer += Str::fromUnsigned(static_cast<unsigned long>(peerPort));
 		}
 		_clients[slot].open(accepted, _owners[listener], peer, now, peerHost,
-			_listeners[listener].port());
+			_listeners[listener].port(), peerPort);
 		const int	fd = _clients[slot].fd();
 
 		try
@@ -324,7 +350,14 @@ bool	Server::handleReadable(std::size_t slot, std::size_t now)
 	}
 	if (!client.readSocket())
 	{
-		closeClient(slot);
+		if (client.inputLimitHit())
+		{
+			respondError(slot, HttpStatus::HTTP_CONTENT_TOO_LARGE, now);
+		}
+		else
+		{
+			closeClient(slot);
+		}
 		return (false);
 	}
 	if (client.state() == Client::READING_BODY)
@@ -376,6 +409,10 @@ bool	Server::processInput(std::size_t slot, std::size_t now)
 				client.setState(Client::READING_BODY, now);
 				return (true);
 			}
+			// A handler failure (malformed multipart, disk error, ...) is a
+			// per-request event: the connection goes away, the server does not.
+			dispatch(slot, now);
+			return (true);
 		}
 		catch (const HttpError &error)
 		{
@@ -388,17 +425,56 @@ bool	Server::processInput(std::size_t slot, std::size_t now)
 			respondError(slot, HttpStatus::HTTP_INTERNAL_SERVER_ERROR, now);
 			return (false);
 		}
-		dispatch(slot, now);
-		return (true);
+		catch (const std::exception &error)
+		{
+			Logger::error(std::string("request failed: ") + error.what());
+			respondError(slot, HttpStatus::HTTP_INTERNAL_SERVER_ERROR, now);
+			return (false);
+		}
+		catch (...)
+		{
+			Logger::error("request failed: unknown exception");
+			respondError(slot, HttpStatus::HTTP_INTERNAL_SERVER_ERROR, now);
+			return (false);
+		}
 	}
 	return (true);
 }
 
 void	Server::handleWritable(std::size_t slot, std::size_t now)
 {
+	try
+	{
+		handleWritableOnce(slot, now);
+	}
+	catch (const Error &error)
+	{
+		Logger::error(std::string("write failed: ") + error.what());
+		closeClient(slot);
+	}
+	catch (const std::exception &error)
+	{
+		Logger::error(std::string("write failed: ") + error.what());
+		closeClient(slot);
+	}
+	catch (...)
+	{
+		Logger::error("write failed: unknown exception");
+		closeClient(slot);
+	}
+}
+
+void	Server::handleWritableOnce(std::size_t slot, std::size_t now)
+{
 	Client	&client = _clients[slot];
 	const std::size_t	written = client.flush();
 
+	if (client.writeFailed())
+	{
+		Logger::warn("client write failed: " + client.peer());
+		closeClient(slot);
+		return;
+	}
 	if (written != 0 && client.state() == Client::WRITING)
 	{
 		// Progress extends the write deadline; only a stalled client expires.
@@ -517,10 +593,16 @@ void	Server::startCgi(std::size_t slot, const std::string &scriptPath,
 	const Location			&location = client.server()->matchLocation(
 			request.uri().path());
 
+	// A Client slot is reused across keep-alive exchanges: every CGI-scoped
+	// flag must start from a clean state or the next head is never sent.
+	client.setCgiHeadSent(false);
+	client.setCgiPaused(false);
+	client.setCgiFraming(Client::CGI_CHUNKED);
 	try
 	{
 		client.cgi().start(request, location, scriptPath, scriptName,
-			interpreter, client.peerHost(), client.localPort());
+			interpreter, client.peerHost(), client.peerPort(),
+			client.localPort());
 	}
 	catch (const Error &error)
 	{
@@ -553,9 +635,10 @@ void	Server::startCgi(std::size_t slot, const std::string &scriptPath,
 	Logger::debug("CGI " + scriptPath + " started");
 }
 
-void	Server::handleCgiInput(std::size_t slot)
+void	Server::handleCgiInput(std::size_t slot, std::size_t now)
 {
-	CgiHandler	&cgi = _clients[slot].cgi();
+	Client		&client = _clients[slot];
+	CgiHandler	&cgi = client.cgi();
 	const int	fd = cgi.inputFd();
 
 	if (fd < 0)
@@ -566,6 +649,19 @@ void	Server::handleCgiInput(std::size_t slot)
 	{
 		_poll.remove(fd);
 		_cgiInputs.erase(fd);
+		if (!cgi.inputError())
+		{
+			return;
+		}
+		Logger::warn("CGI input failed");
+		if (client.cgiHeadSent())
+		{
+			closeClient(slot);
+		}
+		else
+		{
+			cgiFailure(slot, HttpStatus::HTTP_BAD_GATEWAY, now);
+		}
 	}
 }
 
@@ -576,6 +672,19 @@ void	Server::handleCgiOutput(std::size_t slot, std::size_t now)
 	std::string	body;
 	const bool	read = cgi.readOutput(body);
 
+	if (cgi.outputError())
+	{
+		Logger::warn("CGI output failed");
+		if (client.cgiHeadSent())
+		{
+			closeClient(slot);
+		}
+		else
+		{
+			cgiFailure(slot, HttpStatus::HTTP_BAD_GATEWAY, now);
+		}
+		return;
+	}
 	if (cgi.malformed())
 	{
 		Logger::warn("CGI produced malformed headers");
@@ -596,7 +705,6 @@ void	Server::handleCgiOutput(std::size_t slot, std::size_t now)
 		{
 			unregisterCgi(slot);
 			cgi.stop();
-			client.setKeepAlive(false);
 			client.setState(Client::WRITING, now);
 			_poll.setEvents(client.fd(), PollSet::WRITABLE);
 			return;
@@ -604,7 +712,14 @@ void	Server::handleCgiOutput(std::size_t slot, std::size_t now)
 	}
 	if (!body.empty() && !client.cgiHeadOnly())
 	{
-		appendChunk(client.output(), body);
+		if (client.cgiFraming() == Client::CGI_CHUNKED)
+		{
+			appendChunk(client.output(), body);
+		}
+		else
+		{
+			client.output().append(body);
+		}
 	}
 	if (!read)
 	{
@@ -614,6 +729,12 @@ void	Server::handleCgiOutput(std::size_t slot, std::size_t now)
 			cgiFailure(slot, HttpStatus::HTTP_BAD_GATEWAY, now);
 			return;
 		}
+		finishCgi(slot, now);
+		return;
+	}
+	if (client.cgiFraming() == Client::CGI_LENGTH
+		&& cgi.contentRemaining() == 0)
+	{
 		finishCgi(slot, now);
 		return;
 	}
@@ -638,15 +759,36 @@ void	Server::queueCgiHead(std::size_t slot)
 	Client		&client = _clients[slot];
 	CgiHandler	&cgi = client.cgi();
 	Response	response(cgi.status());
+	const bool	http11 = client.parser().majorVersion() == 1
+		&& client.parser().minorVersion() == 1;
 
+	// Duplicates (Set-Cookie in particular) must survive: add, not set.
 	for (std::size_t index = 0; index < cgi.headers().size(); ++index)
 	{
-		response.setHeader(cgi.headers().nameAt(index),
+		response.addHeader(cgi.headers().nameAt(index),
 			cgi.headers().valueAt(index));
 	}
 	if (HttpStatus::hasBody(cgi.status()))
 	{
-		response.setHeader("Transfer-Encoding", "chunked");
+		if (cgi.hasContentLength())
+		{
+			response.setHeader("Content-Length",
+				Str::fromUnsigned(cgi.contentLength()));
+			client.setCgiFraming(Client::CGI_LENGTH);
+		}
+		else if (http11)
+		{
+			response.setHeader("Transfer-Encoding", "chunked");
+			client.setCgiFraming(Client::CGI_CHUNKED);
+		}
+		else
+		{
+			// HTTP/1.0 has no chunked coding: the body is delimited by EOF,
+			// so the response must close the connection.
+			client.setKeepAlive(false);
+			client.setCgiFraming(Client::CGI_RAW);
+			response.setFrameless(true);
+		}
 	}
 	response.setKeepAlive(client.keepAlive());
 	response.setHeadOnly(client.cgiHeadOnly());
@@ -659,14 +801,28 @@ void	Server::finishCgi(std::size_t slot, std::size_t now)
 	Client		&client = _clients[slot];
 	CgiHandler	&cgi = client.cgi();
 	const bool	hasBody = HttpStatus::hasBody(cgi.status());
+	const bool	chunked = client.cgiFraming() == Client::CGI_CHUNKED;
+	const bool	truncated = cgi.hasContentLength()
+		&& cgi.contentRemaining() != 0;
 
 	unregisterCgi(slot);
 	cgi.stop();
-	if (hasBody && !client.cgiHeadOnly())
+	if (hasBody && !client.cgiHeadOnly() && chunked && !truncated)
 	{
 		client.output().append("0\r\n\r\n");
 	}
-	client.setState(Client::WRITING, now);
+	if (truncated)
+	{
+		// The script promised more bytes than it delivered. The response
+		// cannot be completed, so close after the queued output.
+		Logger::warn("CGI ended before its Content-Length");
+		client.setKeepAlive(false);
+		client.setState(Client::CLOSING, now);
+	}
+	else
+	{
+		client.setState(Client::WRITING, now);
+	}
 	_poll.setEvents(client.fd(), PollSet::WRITABLE);
 }
 
@@ -730,6 +886,10 @@ void	Server::closeClient(std::size_t slot)
 	_clientSlots.erase(fd);
 	client.close();
 	--_clientCount;
+	if (_acceptPaused)
+	{
+		resumeListeners();
+	}
 }
 
 void	Server::expireClients(std::size_t now)

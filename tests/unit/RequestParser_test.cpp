@@ -92,6 +92,8 @@ static std::string	manyHeaders(std::size_t count)
 TEST(request_parser, constants_are_the_documented_limits)
 {
 	CHECK_EQ(static_cast<std::size_t>(8U * 1024U),
+		RequestParser::MAX_REQUEST_LINE);
+	CHECK_EQ(static_cast<std::size_t>(16U * 1024U),
 		RequestParser::MAX_HEAD_SIZE);
 	CHECK_EQ(static_cast<std::size_t>(100), RequestParser::MAX_HEADER_COUNT);
 	CHECK_EQ(static_cast<unsigned long>(1024U * 1024U),
@@ -374,9 +376,18 @@ TEST(request_parser, the_total_head_size_is_capped)
 {
 	std::string	raw("GET / HTTP/1.1\r\nHost: test\r\nX-Pad: ");
 
-	raw += std::string(8300, 'a');
+	raw += std::string(16400, 'a');
 	raw += "\r\n\r\n";
 	expectStatus(HttpStatus::HTTP_REQUEST_HEADER_FIELDS_TOO_LARGE, raw);
+}
+
+TEST(request_parser, a_header_line_between_8k_and_16k_is_accepted)
+{
+	std::string	raw("GET / HTTP/1.1\r\nHost: test\r\nX-Pad: ");
+
+	raw += std::string(9000, 'a');
+	raw += "\r\n\r\n";
+	expectStatus(HttpStatus::HTTP_OK, raw);
 }
 
 TEST(request_parser, content_length_body_is_collected)

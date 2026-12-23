@@ -52,7 +52,8 @@ private:
 			std::vector<std::string> &saved) const;
 	Outcome	storeBody(const Request &request, const Location &location,
 			std::vector<std::string> &saved) const;
-	Outcome	writeFile(const std::string &path, const std::string &data) const;
+	Outcome	writeFile(const std::string &jail, const std::string &path,
+			const std::string &data) const;
 	bool	targetFor(const Request &request, const Location &location,
 			bool multipart, std::string &directory) const;
 };

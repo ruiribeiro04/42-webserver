@@ -18,7 +18,6 @@ public:
 	Config &operator=(const Config &other);
 	~Config(void);
 
-	const std::vector<ServerConfig>	&servers(void) const;
 	std::size_t	size(void) const;
 	const ServerConfig	&serverAt(std::size_t index) const;
 
