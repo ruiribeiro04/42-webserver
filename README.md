@@ -27,6 +27,10 @@ Everything that the evaluation checks is deliberate:
 - malformed input, broken CGI, timeouts, signals and permission errors are
   handled with the correct status and without leaking descriptors or zombies.
 
+Bonus features: Python/PHP/Perl CGI on the same location, cookie-backed
+sessions with `HttpOnly`/`Path`, and conditional GET (`Last-Modified`,
+`ETag`, `If-None-Match` → 304).
+
 ## Instructions
 
 ### Requirements
@@ -103,12 +107,20 @@ curl -i http://127.0.0.1:8080/uploads/hello.txt
 curl -i -X DELETE http://127.0.0.1:8080/uploads/hello.txt
 curl -i -F "file=@www/files/readme.txt" http://127.0.0.1:8080/upload/
 curl -i "http://127.0.0.1:8080/cgi-bin/hello.py?name=webserv"
+curl -i "http://127.0.0.1:8080/cgi-bin/hello.php"
+curl -i "http://127.0.0.1:8080/cgi-bin/hello.pl"
+curl -c jar -b jar http://127.0.0.1:8080/cgi-bin/session.py
+curl -i -H 'If-None-Match: "436-1766500000"' http://127.0.0.1:8080/
 ```
 
 - Browser demo: `/` (index), `/files/` (autoindex), `/upload.html` (multipart
-  form), `/old` (301), `/missing` (configured 404).
-- CGI demo: `/cgi-bin/hello.py`, `/cgi-bin/echo.py` (POST body),
-  `/cgi-bin/env.py` (environment), `/cgi-bin/big.py` (streamed output).
+  form), `/cgi-bin/session.py` (cookie counter), `/old` (301), `/missing`
+  (configured 404).
+- CGI demo: `/cgi-bin/hello.py`, `/cgi-bin/hello.php`, `/cgi-bin/hello.pl`,
+  `/cgi-bin/echo.py` (POST body), `/cgi-bin/env.py` (environment),
+  `/cgi-bin/big.py` (streamed output).
+- Caching: static responses carry `Last-Modified` and `ETag`; a matching
+  `If-None-Match` returns 304 without a body.
 
 ## Resources
 
@@ -150,6 +162,8 @@ compliance/style gates; tests were never weakened to make a build pass.
   only.
 - **Chunked CGI.** Script output is framed by the server, with a 256 KiB
   high-water mark so a fast script cannot exhaust memory for a slow client.
+- **Conditional GET.** ETags are size+mtime validators; `If-None-Match`
+  (strong, weak or `*`) produces a 304 before the file is streamed.
 
 ## Evaluation checklist
 
@@ -164,6 +178,10 @@ The mandatory items are tracked in `docs/progress.json` and verified by
 - CGI with GET/POST, chunked bodies, large output, timeouts and 502/504;
 - robustness: fuzzing, slowloris, signals, fd/zombie/leak checks;
 - README and documentation completeness.
+
+Bonus: multiple CGI interpreters (Python/PHP/Perl), cookie sessions, and
+ETag/Last-Modified/304 conditional GET; the integration suite covers all
+three when the interpreters are available.
 
 `docs/dashboard.html` is generated from `docs/progress.json` and shows the
 live status, test counts and gate evidence.

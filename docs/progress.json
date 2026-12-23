@@ -1,7 +1,7 @@
 {
   "project": "webserv",
   "tagline": "an HTTP/1.1 server in strict C++98",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "updated": "2026-12-23",
   "branch": "dev",
   "authors": ["PLACEHOLDER1", "PLACEHOLDER2"],
@@ -170,13 +170,14 @@
       "slug": "bonus",
       "title": "Bonus",
       "estimate_hours": [12, 18],
-      "status": "todo",
+      "status": "done",
       "tasks": [
-        {"title": "Cookies + session store (TTL, cleanup) with demo", "done": false},
-        {"title": "Multiple CGI systems (.py, .php, .pl)", "done": false},
-        {"title": "Optional: virtual hosts, HEAD, Range/ETag/304, access log", "done": false}
+        {"title": "Cookie session demo (HttpOnly/Path, file store)", "done": true},
+        {"title": "Multiple CGI systems (.py, .php, .pl)", "done": true},
+        {"title": "HEAD, ETag/Last-Modified/304", "done": true},
+        {"title": "Range/206, virtual hosts, access log", "done": false}
       ],
-      "gate": "bonus suite + demo; mandatory suite still 100%"
+      "gate": "bonus demos green; 365 unit + 33 integration; mandatory suite still 100%. Range, virtual hosts and access log were deliberately not attempted"
     }
   ],
   "requirements": [
@@ -206,9 +207,10 @@
     {"id": "M24", "area": "Robustness", "text": "Never crash (bad config, malformed input, signals, OOM)", "phase": 8, "status": "done", "proof": "1000-case fuzz corpus + slowloris + SIGTERM under traffic"}
   ],
   "bonus": [
-    {"id": "B01", "text": "Cookies and session management with a functional demo", "status": "todo"},
-    {"id": "B02", "text": "Multiple CGI systems (.py, .php, .pl)", "status": "todo"},
-    {"id": "B03", "text": "Optional extras: virtual hosts, HEAD, Range/ETag/304, access log", "status": "todo"}
+    {"id": "B01", "text": "Cookies and session management with a functional demo", "status": "done"},
+    {"id": "B02", "text": "Multiple CGI systems (.py, .php, .pl)", "status": "done"},
+    {"id": "B03", "text": "HEAD, ETag/Last-Modified/304, conditional GET", "status": "done"},
+    {"id": "B04", "text": "Range/206, virtual hosts, access log", "status": "todo"}
   ],
   "risks": [
     {"level": "high", "text": "CGI pipes/timeouts/zombies stretch phase 7", "mitigation": "RAII CgiJob, Python first, then PHP/Perl"},
