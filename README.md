@@ -22,8 +22,9 @@ Everything that the evaluation checks is deliberate:
 - no `errno` is inspected after `read`/`recv`/`write`/`send` to decide control
   flow (the server uses the return value and closes on any failure);
 - every connection has a monotonic deadline and cannot wait forever;
-- static files stream in 64 KiB slices and CGI output is chunked, so a large
-  transfer never stalls a small request;
+- static files stream in 64 KiB slices and CGI output is chunked (or framed by
+  the script's `Content-Length`), so a large transfer never stalls a small
+  request;
 - malformed input, broken CGI, timeouts, signals and permission errors are
   handled with the correct status and without leaking descriptors or zombies.
 
@@ -55,8 +56,8 @@ The default configuration listens on `127.0.0.1:8080`. Open
 ### Tests
 
 ```sh
-make test-fast   # unit tests (362)
-make test        # unit tests + raw-socket integration suite (29)
+make test-fast   # unit tests (381)
+make test        # unit tests + raw-socket integration suite (38)
 make test-san    # the same under ASan/UBSan
 make check       # build, no-relink, tests, compliance, style, valgrind
 make stress      # fuzz corpus, slowloris, 10 MB upload, RSS, signals
@@ -148,9 +149,10 @@ compliance/style gates; tests were never weakened to make a build pass.
 - **One loop.** `PollSet` is the only `poll()` caller. Listeners, client
   sockets, CGI stdin/stdout and the signal self-pipe share the same call.
 - **Fixed capacities, slot reuse.** `SERVER_MAX_LISTENERS` and
-  `SERVER_MAX_CLIENTS` keep the server allocation-free on the hot path;
-  C++98 has no move semantics, so owning sockets cannot live in standard
-  containers without heap ownership.
+  `SERVER_MAX_CLIENTS` avoid per-connection object allocation (bookkeeping
+  maps and socket buffers still allocate normally); C++98 has no move
+  semantics, so owning sockets cannot live in standard containers without
+  heap ownership.
 - **Incremental parsing.** A request head is parsed line by line, the body
   limit comes from the matched location before any body byte is buffered, and
   `Content-Length`/chunked bodies are de-framed into the same `Request`.
@@ -160,8 +162,9 @@ compliance/style gates; tests were never weakened to make a build pass.
 - **Conservative filesystem rules.** Paths are rebuilt from decoded segments,
   symlinks are refused, uploads never overwrite, DELETE removes regular files
   only.
-- **Chunked CGI.** Script output is framed by the server, with a 256 KiB
-  high-water mark so a fast script cannot exhaust memory for a slow client.
+- **Server-framed CGI.** A script `Content-Length` is honoured; HTTP/1.1
+  without one uses chunked encoding and HTTP/1.0 uses EOF delimiting. A
+  256 KiB high-water mark pauses a fast script for a slow client.
 - **Conditional GET.** ETags are size+mtime validators; `If-None-Match`
   (strong, weak or `*`) produces a 304 before the file is streamed.
 

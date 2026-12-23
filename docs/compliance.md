@@ -16,14 +16,15 @@ the audit stays short and reviewable.
 | `poll`, `fcntl` (`F_SETFL`, `O_NONBLOCK`, `FD_CLOEXEC`) | allowed | `PollSet`, `Socket`, `File` |
 | `read`, `write`, `send`, `recv`, `shutdown`, `close` | allowed | `Socket`, `PollSet`, `File`, CGI pipes |
 | `fork`, `execve`, `_exit`, `pipe`, `dup2`, `waitpid`, `kill`, `chdir` | allowed | `CgiProcess` |
-| `sysconf` (`_SC_OPEN_MAX`) | allowed | `CgiProcess`, closing inherited descriptors |
 | `signal`, `sig_atomic_t` | allowed | `Signals` (self-pipe wakeup) |
-| `clock_gettime` (`CLOCK_MONOTONIC`) | allowed | `Clock`, for deadlines |
-| `open` (`O_RDONLY`; `O_WRONLY|O_CREAT|O_EXCL`), `read`, `write`, `lstat`, `fstat`, `close` | allowed | `File`, static files and uploads |
+| `clock_gettime` (`CLOCK_MONOTONIC`) | POSIX extension | `Clock`; not in the literal subject list, kept for a monotonic deadline |
+| `open` (`O_RDONLY`; `O_WRONLY|O_CREAT|O_EXCL`), `read`, `write`, `close` | allowed | `File`, static files and uploads |
+| `lstat`, `fstat` | POSIX `stat` family | `File`; `lstat` rejects symlinks, `fstat` validates the opened descriptor |
 | `access` (`W_OK`) | allowed | `UploadHandler`, upload_store sanity check |
 | `opendir`, `readdir`, `closedir` | allowed | `Directory`, autoindex |
 | `strerror`, `gai_strerror`, `errno` | allowed | error messages (not I/O control flow) |
 | `sigaction`, `accept4`, `sendfile`, `mkstemp`, `SO_REUSEPORT` | **not used** | not whitelisted |
+| `getnameinfo`, `sysconf`, `close_range` | **not used** | peer formatting and descriptor hygiene are done manually |
 | `std::remove` (`<cstdio>`) | used for DELETE | `unlink()` is not whitelisted; `remove` is a standard C++ library call |
 | `std::time`, `std::gmtime`, `std::strftime` (`<ctime>`) | used for `Date` | standard library; documented risk |
 | `getenv`, `setenv` | **not used** | the CGI environment is built explicitly |
@@ -31,17 +32,22 @@ the audit stays short and reviewable.
 ## errno
 
 The evaluation sheet says `errno` may be logged but never used to drive control
-flow after I/O. We go further: in the I/O paths there is no `errno` at all.
+flow after `read`/`recv`/`write`/`send`. The code does not read `errno` after
+those calls at all.
 
 - `poll()` tells us a descriptor is ready.
 - `Client` reads once per event: `> 0` progress, `0` = peer closed,
   `< 0` = drop the connection.
-- `Client` writes once per writable event; the queue drains across iterations,
-  so a slow reader never blocks the loop.
+- `Client` writes once per writable event; `< 0` closes the connection and
+  `0` is simply no progress.
+- `CgiProcess` distinguishes `0` (EOF) from `< 0` (a fatal pipe error) through
+  return values and explicit flags, never `errno`.
+- `File::read`/`File::write` (regular disk files) report a generic `EIO`
+  instead of inspecting `errno`.
 
 `errno` is only read for calls that are not readiness-driven I/O: `bind`,
-`socket`, `poll` (`EINTR`), `waitpid`, `fork`, `execve` (child side, where we
-exit with a status) and `pipe`/`signal` setup.
+`socket`, `poll` (`EINTR`), `waitpid`, `fork`, `execve` (child side),
+`pipe`/`signal`/`fcntl` setup, `open`, and the `stat` family.
 
 ## Descriptors that must go through poll()
 
@@ -68,10 +74,11 @@ server. The accepted subset is documented in `docs/config-grammar.md`.
 One `poll()` drives listeners, clients and the signal self-pipe; sockets are
 non-blocking and `accept()` is re-armed until `EAGAIN`. Capacities are fixed
 (`SERVER_MAX_LISTENERS`, `SERVER_MAX_CLIENTS`) and clients are reused slots, so
-the loop performs no per-connection heap allocation and never calls
-`new`/`delete`. A listener that cannot bind (taken port, unavailable address)
-aborts startup with status 1; fd exhaustion is logged and the loop keeps
-serving existing clients.
+the code never calls `new`/`delete`; the bookkeeping maps and socket buffers
+still allocate normally. A listener that cannot bind (taken port, unavailable
+address) aborts startup with status 1. On fd exhaustion, or when the client
+table is full, the listener is removed from the poll set until a connection
+closes and frees a slot, so the loop does not spin on `accept()`.
 
 `SIGPIPE` is ignored and `SIGINT`/`SIGTERM` set `g_shutdown` and write one byte
 to a self-pipe, so shutdown is immediate even inside a blocking `poll()`.
@@ -85,14 +92,10 @@ a fresh header deadline when the next request starts.
 
 `RequestParser` is pure: it reads from a `Buffer`, never from a socket, and
 throws `HttpError(status, reason)` for every protocol violation. Framing
-follows RFC 9112 cons a fresh header deadline when the next request starts.
-
-## Request parsing and framing
-
-`RequestParser` is pure: it reads from a `Buffer`, never from a socket, and
-throws `HttpError(status, reason)` for every protocol violation. Framing
 follows RFC 9112 conservatively:
 
+- the request line is capped at 8 KiB and the whole head at 16 KiB, with at
+  most 100 header fields;
 - CRLF only; a bare LF never terminates a line (a peer that sends only LF
   hits the header deadline and receives 408);
 - no obs-fold, no whitespace before the colon, no control bytes in values;
@@ -127,22 +130,28 @@ Files are created with `O_EXCL | O_NOFOLLOW`: an existing path is a 409
 Conflict, never an overwrite. DELETE resolves the request path under the
 location root, accepts only regular files (`lstat`), and removes them with
 `std::remove`; directories are 409, missing paths 404, symlinks and devices
-403. The response is 204 No Content with no body.
+403. Before every read, write or delete, `File::isContained` walks the
+components below the configured root with `lstat` and rejects a symlinked
+intermediate directory; the final component is also refused by `O_NOFOLLOW`
+or `lstat`. The response is 204 No Content with no body.
 
 ## CGI
 
-`CgiProcess` is the only code that forks or reaps. It closes every inherited
-descriptor in the child (a CGI cannot keep a listener alive), `chdir`s into
-the script's directory and `execve`s the configured interpreter. The parent
-sides of the pipes are non-blocking and registered in the same `poll()` as the
+`CgiProcess` is the only code that forks or reaps. Every descriptor owned by
+the server is opened with `FD_CLOEXEC`, and the four pipe ends get the flag
+before the `fork`, so `execve` closes everything except the `dup2` copies of
+stdin/stdout (a CGI cannot keep a listener alive). The child `chdir`s into the
+script's directory and `execve`s the configured interpreter. The parent sides
+of the pipes are non-blocking and registered in the same `poll()` as the
 sockets; the request body is written to stdin and stdout is parsed into a CGI
 header block plus a body.
 
-The response is always framed by the server (chunked when the script gives no
-usable `Content-Length`), so a script cannot desynchronise the connection. A
-256 KiB high-water mark pauses the child's stdout while a slow client drains,
-which keeps memory bounded for large outputs. `Status:` is honoured, and the
-other CGI headers are forwarded.
+The server frames the response: a script `Content-Length` is honoured and
+caps the body, HTTP/1.1 without one uses chunked encoding, and HTTP/1.0
+without one is EOF-delimited with `Connection: close`. A 256 KiB high-water
+mark pauses the child's stdout while a slow client drains, which keeps memory
+bounded for large outputs. `Status:` is honoured, and the other CGI headers
+are forwarded with duplicates preserved (important for `Set-Cookie`).
 
 Timeout and failure paths call `kill(SIGKILL)` and `waitpid`, including when
 the client hangs up or the server shuts down, so no zombie survives a request.
@@ -155,10 +164,13 @@ environment and testing notes.
 `StaticHandler` never touches a socket or a raw descriptor: it asks `File` or
 `Directory` for data and returns either a complete `Response` or a `File` that
 the event loop streams in 64 KiB slices. Only regular files are served;
-symlinks, devices, sockets and FIFOs are refused with 403, and `O_NOFOLLOW`
-closes the `lstat`/`open` race for the final component. Paths come from
-`PathResolver`, which re-validates every decoded segment before the first
-filesystem call (decision D-19).
+symlinks, devices, sockets and FIFOs are refused with 403. `O_NOFOLLOW` and
+`lstat` protect the final component, and `File::isContained` rejects a
+symlinked intermediate directory before the first filesystem call (decision
+D-19). Paths come from `PathResolver`, which re-validates every decoded
+segment. The check is not a full `openat` walk, so a local attacker racing the
+filesystem between `lstat` and `open` is out of scope; the evaluated threat
+model is a remote request targeting a static tree.
 
 A directory without a trailing slash redirects (301) to the slash form; with
 the slash it serves the first configured `index`, lists the directory when
@@ -169,8 +181,9 @@ and headers as GET but the event loop drops the payload.
 
 `Date`, `Server`, `Content-Length` and `Connection` are added by `Response`
 unless the handler set them, so every reply has the same closing headers. The
-`errorResponse()` still used before a handler runs (parser failures, 408) is
-deliberately plain `text/plain` and always closes the connection.
+`errorResponse()` used before a handler runs (parser failures, 408) builds a
+`Response` with a plain `text/plain` body and always closes the connection,
+so it also carries `Date` and `Server`.
 
 ## Build
 

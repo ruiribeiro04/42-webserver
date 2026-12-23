@@ -275,7 +275,9 @@ if (condition) { ... }                      // forbidden
 - Declare local variables at the top of the block, initialized.
 - Loop variables may be declared in the `for` initializer.
 - At most four parameters per function. Use a struct or split the function
-  beyond that.
+  beyond that. The immutable `Location`/`ServerConfig` aggregate constructors
+  are the documented exception: they mirror a validated config record and are
+  called only by `ConfigParser`. New code should use a struct.
 - Prefer `std::size_t` for sizes and indices; `int` only at system-call
   boundaries, converted once with `static_cast`.
 - Use `NULL` for null pointers; `'\0'` for the NUL character.
@@ -399,15 +401,17 @@ Rules:
 
 ## 7. Ownership, memory, and RAII
 
-- No raw `new`/`delete` in application code, with one exception: a dedicated
-  owning container (`ClientStore`, `CgiStore`) may allocate and delete its
-  elements, and it must be the only place doing so.
+- No raw `new`/`delete` in application code. Objects are values, standard
+  containers, or fixed slots in `Server`.
 - Prefer values, `std::string`, `std::vector`, `std::map`.
-- Descriptors are owned by `Socket`; no raw `int fd` above `Socket`.
-- Pipes and child processes are owned by RAII classes (`PipeEnd`, `CgiJob`).
+- Socket descriptors are owned by `Socket`; disk descriptors by `File`.
+  `PollSet`, `Server` and the CGI state machine use `int` as a poll key, never
+  as ownership. A raw descriptor is never closed outside its owner.
+- Pipes and child processes are owned by `CgiProcess`, which kills and reaps
+  in its destructor.
 - Every resource acquired in a constructor is released in the destructor.
-- `Socket` is non-copyable; `PollSet` is non-copyable; `Client` and
-  `Webserver` are non-copyable.
+- `Socket` is non-copyable; `PollSet` is non-copyable; `Client` and `Server`
+  are non-copyable.
 - No leaks: valgrind and ASan/UBSan are part of the gate.
 - No `std::auto_ptr` in containers; write a small owner if needed.
 
@@ -430,8 +434,10 @@ Rules:
 
 ### 8.2 System-call boundary
 
-All POSIX calls live in `Socket`, `PollSet`, `CgiHandler`, and the signal setup
-in `main`/`Webserver`. Nothing above that layer sees a raw descriptor.
+POSIX descriptor calls live in `Socket`, `Listener`, `PollSet`, `File`,
+`Directory`, `Signals`, `Clock` and `CgiProcess`. Higher layers (`Server`,
+`Client`, handlers) see descriptors only as poll keys returned by those
+owners; they never open, read or close one themselves.
 
 Return-value contract:
 
@@ -478,8 +484,9 @@ Forbidden: `printf`, `malloc`, `free`, `strcpy`, `strcat`, `strlen`, `atoi`,
 - Chunked request decoding and chunked response encoding when the length is
   unknown.
 - Request line: `METHOD SP request-target SP HTTP-version CRLF`.
-- Origin-form targets only (`/path?query`); absolute-form and `*` are rejected
-  for this server.
+- Origin-form targets (`/path?query`) are the normal form; absolute-form
+  `http(s)://authority/path` is also accepted when its authority agrees with
+  `Host`. The `*` target is rejected.
 - HTTP/1.0: keep-alive only when the client asks for it.
 - Pipelining: process requests sequentially from the read buffer; never
   interleave responses.
@@ -512,7 +519,11 @@ Forbidden: `printf`, `malloc`, `free`, `strcpy`, `strcat`, `strlen`, `atoi`,
 - Directory traversal, encoded traversal, and NUL smuggling are covered by the
   adversarial test corpus.
 - Serve only regular files; directories use `index` or `autoindex`.
-- Symlink escape policy is documented and tested (resolve or reject).
+- Symlinks are rejected: the final component by `lstat`/`O_NOFOLLOW`, and
+  every intermediate directory by `File::isContained`, which walks the
+  components below the configured root. The same guard covers reads, uploads,
+  deletes and CGI execution; the adversarial tests cover an intermediate
+  symlink.
 
 ### 9.4 Static files
 
@@ -1024,3 +1035,36 @@ After (flat `headers/` layout):
 
 #endif
 ```
+
+---
+
+## 18. Known deviations accepted by review
+
+These are deliberate exceptions, recorded so the document does not claim more
+than the code proves:
+
+- Plain data structs (`Token`, `Multipart::Part`, `PollSet::Ready`,
+  `StaticHandler::CgiTarget`, parser-internal `Settings`/`Resolved`) expose
+  public fields. They are value carriers, not behaviour objects.
+- `Location`/`ServerConfig` take their validated record as a long constructor;
+  `Request` takes the parsed fields, `CgiHandler::start` takes the CGI context,
+  and `StaticHandler::handle` takes the resolved request/route/response. The
+  four-parameter rule applies to new behaviour methods, not to these aggregate
+  entry points.
+- The client table and listener array are fixed slots, but `std::map`
+  bookkeeping (`_clientSlots`, `_cgiInputs`, `_cgiOutputs`, `PollSet` positions)
+  and socket buffers still allocate normally. There is no `new`/`delete`.
+- `server_name` is parsed, validated and preserved, but virtual-host routing is
+  out of scope: it does not select a server block.
+- POST bodies are written to disk synchronously inside the request handler,
+  bounded by `client_max_body_size`; static reads and CGI output are streamed
+  in 64 KiB slices.
+- `CgiProcess::terminate()` sends `SIGKILL` and then waits for the child; the
+  wait is bounded in practice by the kill but is still a blocking call.
+- `lstat`, `fstat` and `clock_gettime` are POSIX extensions; the subject's
+  literal whitelist only names `stat` and no clock call. They are kept for
+  symlink rejection, race-free metadata and a monotonic deadline, and are
+  listed in `docs/compliance.md` rather than presented as whitelisted calls.
+- The `File::isContained` walk is not an `openat` component walk: a local
+  attacker racing the filesystem between `lstat` and `open` is outside the
+  evaluated threat model.
