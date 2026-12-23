@@ -1,5 +1,6 @@
 #include "test_framework.hpp"
 #include "Client.hpp"
+#include "File.hpp"
 #include "RequestParser.hpp"
 #include "support/TestSocket.hpp"
 
@@ -133,4 +134,56 @@ TEST(client, open_closes_a_previous_socket)
 	CHECK(client.isOpen());
 	CHECK_EQ(std::string("two"), client.peer());
 	CHECK_EQ(static_cast<ssize_t>(0), ::read(first.second().get(), buffer, 1));
+}
+
+TEST(client, streams_a_file_in_budgeted_chunks)
+{
+	TestSocketPair	pair;
+	Client			client;
+	File			file;
+
+	CHECK_EQ(File::OPENED,
+		file.openRead("tests/fixtures/static/hello.txt"));
+	client.open(pair.first(), NULL, "peer", 0);
+	client.startFile(file, file.size());
+	CHECK(client.hasFile());
+	CHECK(!file.isOpen());
+	CHECK(client.streamFile(5));
+	CHECK_EQ(static_cast<std::size_t>(5), client.output().size());
+	CHECK(client.hasFile());
+	CHECK(!client.streamFile(1024));
+	CHECK(!client.hasFile());
+	CHECK_EQ(static_cast<std::size_t>(14), client.output().size());
+	CHECK_EQ(std::string("hello fixture\n"), client.output().toString());
+	CHECK(!client.streamFile(1));
+}
+
+TEST(client, close_releases_a_streamed_file)
+{
+	TestSocketPair	pair;
+	Client			client;
+	File			file;
+
+	CHECK_EQ(File::OPENED,
+		file.openRead("tests/fixtures/static/hello.txt"));
+	client.open(pair.first(), NULL, "peer", 0);
+	client.startFile(file, file.size());
+	CHECK(client.hasFile());
+	client.close();
+	CHECK(!client.hasFile());
+	CHECK(!client.isOpen());
+}
+
+TEST(client, a_zero_length_payload_never_opens_a_file)
+{
+	TestSocketPair	pair;
+	Client			client;
+	File			file;
+
+	CHECK_EQ(File::OPENED,
+		file.openRead("tests/fixtures/static/hello.txt"));
+	client.open(pair.first(), NULL, "peer", 0);
+	client.startFile(file, 0);
+	CHECK(!client.hasFile());
+	CHECK(!client.streamFile(10));
 }

@@ -19,7 +19,7 @@ TEST(config_files, default_configuration_loads)
 	CHECK_EQ(static_cast<std::size_t>(1), server.listens().size());
 	CHECK_EQ(8080, server.listens()[0].port());
 	CHECK_EQ(std::string("www"), server.root());
-	CHECK_EQ(static_cast<std::size_t>(4), server.locations().size());
+	CHECK_EQ(static_cast<std::size_t>(5), server.locations().size());
 
 	CHECK_EQ(std::string("/upload"),
 		server.matchLocation("/upload/file.txt").prefix());
@@ -27,9 +27,13 @@ TEST(config_files, default_configuration_loads)
 	CHECK_EQ(static_cast<unsigned long>(10UL * 1024UL * 1024UL),
 		server.matchLocation("/upload/file.txt").clientMaxBodySize());
 
+	CHECK(server.matchLocation("/files/").autoindex());
+	CHECK_EQ(std::string("/files"),
+		server.matchLocation("/files/").prefix());
+
 	CHECK(server.matchLocation("/old").hasRedirect());
 	CHECK_EQ(301, server.matchLocation("/old").redirectCode());
-	CHECK_EQ(std::string("/new"),
+	CHECK_EQ(std::string("/new.html"),
 		server.matchLocation("/old").redirectTarget());
 
 	CHECK(server.errorPage(404, path));

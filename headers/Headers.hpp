@@ -6,9 +6,10 @@
 # include <utility>
 # include <vector>
 
-// Ordered header fields of one request. Names are case-insensitive, as HTTP
-// requires; values are stored exactly as received (minus surrounding OWS).
-// Duplicate fields are kept, so the parser can apply the per-field rules.
+// Ordered header fields of a request or a response. Names are
+// case-insensitive, as HTTP requires; values are stored exactly as received
+// (minus surrounding OWS). Duplicate fields are kept, so the parser can apply
+// the per-field rules.
 class Headers
 {
 public:
@@ -20,6 +21,10 @@ public:
 	~Headers(void);
 
 	void	add(const std::string &name, const std::string &value);
+
+	// Replaces every occurrence of `name` with one field holding `value`.
+	// Used by the response builder so a header is never emitted twice.
+	void	set(const std::string &name, const std::string &value);
 
 	std::size_t	size(void) const;
 	bool		empty(void) const;

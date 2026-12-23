@@ -10,10 +10,11 @@ const std::size_t	Client::WRITE_TIMEOUT_MS = 10000;
 const std::size_t	Client::MAX_INPUT = 16UL * 1024UL * 1024UL;
 
 static const std::size_t	READ_CHUNK = 65536;
+static const std::size_t	FILE_CHUNK = 65536;
 
 Client::Client(void)
 	: _socket(), _input(), _output(), _parser(), _state(CLOSED), _deadline(0),
-	_server(NULL), _peer(), _keepAlive(false)
+	_server(NULL), _peer(), _keepAlive(false), _file(), _fileRemaining(0)
 {
 }
 
@@ -42,6 +43,8 @@ void	Client::close(void)
 	_server = NULL;
 	_peer.clear();
 	_keepAlive = false;
+	_file.close();
+	_fileRemaining = 0;
 }
 
 bool	Client::isOpen(void) const
@@ -117,6 +120,53 @@ bool	Client::keepAlive(void) const
 void	Client::setKeepAlive(bool keepAlive)
 {
 	_keepAlive = keepAlive;
+}
+
+void	Client::startFile(File &file, std::size_t remaining)
+{
+	_file.close();
+	_file.swap(file);
+	_fileRemaining = remaining;
+	if (_fileRemaining == 0)
+	{
+		_file.close();
+	}
+}
+
+bool	Client::hasFile(void) const
+{
+	return (_file.isOpen());
+}
+
+bool	Client::streamFile(std::size_t budget)
+{
+	char		buffer[FILE_CHUNK];
+	std::size_t	want = budget < sizeof(buffer) ? budget : sizeof(buffer);
+
+	if (!_file.isOpen() || _fileRemaining == 0 || want == 0)
+	{
+		return (false);
+	}
+	if (want > _fileRemaining)
+	{
+		want = _fileRemaining;
+	}
+	const std::size_t	count = _file.read(buffer, want);
+
+	if (count == 0)
+	{
+		_file.close();
+		_fileRemaining = 0;
+		return (false);
+	}
+	_output.append(buffer, count);
+	_fileRemaining -= count;
+	if (_fileRemaining == 0)
+	{
+		_file.close();
+		return (false);
+	}
+	return (true);
 }
 
 Client::State	Client::state(void) const

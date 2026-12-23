@@ -68,6 +68,47 @@ std::string	PercentCodec::decodeQueryComponent(const std::string &input)
 	return (decodeImpl(input, true));
 }
 
+static bool	isUnreserved(unsigned char byte)
+{
+	return ((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z')
+		|| (byte >= '0' && byte <= '9') || byte == '-' || byte == '.'
+		|| byte == '_' || byte == '~');
+}
+
+static std::string	encodeImpl(const std::string &input, bool keepSlash)
+{
+	static const char	HEX[] = "0123456789ABCDEF";
+	std::string			output;
+
+	output.reserve(input.size());
+	for (std::size_t index = 0; index < input.size(); ++index)
+	{
+		const unsigned char	byte = static_cast<unsigned char>(input[index]);
+
+		if (isUnreserved(byte) || (keepSlash && byte == '/'))
+		{
+			output.push_back(static_cast<char>(byte));
+		}
+		else
+		{
+			output.push_back('%');
+			output.push_back(HEX[byte / 16U]);
+			output.push_back(HEX[byte % 16U]);
+		}
+	}
+	return (output);
+}
+
+std::string	PercentCodec::encode(const std::string &input)
+{
+	return (encodeImpl(input, false));
+}
+
+std::string	PercentCodec::encodePath(const std::string &input)
+{
+	return (encodeImpl(input, true));
+}
+
 void	PercentCodec::ensureNoControlCharacters(const std::string &value)
 {
 	for (std::size_t index = 0; index < value.size(); ++index)
