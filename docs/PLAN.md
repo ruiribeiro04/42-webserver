@@ -100,6 +100,7 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-13 | Any `..` segment is rejected outright (no "resolve then check") | Traversal defence with the least code to audit; browsers normalise anyway. |
 | D-14 | `-Wconversion -Wsign-conversion -Wold-style-cast` and the rest of the strict warning set, with `-Werror` | Forces explicit, reviewable conversions and removes C-style casts; see `docs/style.md`. |
 | D-15 | Zero project namespaces, no `using namespace`/`using`/`friend`, `#ifndef` guards instead of `#pragma once`, Allman braces, tabs, 80 columns, `headers/` + `srcs/` | Matches the 42 house style and the reference repositories; enforced by `make style` (`tools/style_check.sh`). |
+| D-16 | Configuration is lexed, parsed and validated into immutable `Config`/`ServerConfig`/`Location` objects; flat inheritance (locations inherit the server, never another location); duplicate exact `host:port` is fatal; `cgi_ext` declares extensions and `cgi_path` maps an extension or sets a default interpreter; config files are capped at 1 MiB | No partially valid state reaches the server; every rejection carries `file:line:col`; the model is cheap to copy and safe to share with the event loop. |
 
 ---
 
@@ -118,7 +119,7 @@ tests/     unit (C++98) · integration (Python3) · stress/fuzz (Python3)
 configs/   default.conf · eval/*.conf · invalid/*.conf
 www/       demo static site + CGI + forms + uploads
 tools/     dashboard.py · compliance.sh · style_check.sh · eval_selfcheck.py · hooks/
-docs/      PLAN.md · style.md · progress.json · dashboard.html · eval-sheet.md · compliance.md · adr/
+docs/      PLAN.md · style.md · config-grammar.md · progress.json · dashboard.html · eval-sheet.md · compliance.md · adr/
 ```
 
 ### Connection state machine
@@ -174,16 +175,16 @@ server {
     }
     location /cgi-bin {
         cgi_ext .py .php .pl;
-        cgi_path /usr/bin/python3;   # interpreter, per extension
+        cgi_path /usr/bin/python3;   # default interpreter for every ext
         allow_methods GET POST;
     }
 }
 ```
 
-Semantics fixed by `docs/config-grammar.md` (written in Phase 2): units
-(`k`/`m`/`g`), longest-prefix location match, inheritance of server defaults,
-error messages with `file:line:col`, duplicate `listen` detection, validation of
-roots at startup.
+The accepted language, defaults and inheritance rules are documented in
+`docs/config-grammar.md`: units (`k`/`m`/`g`), longest-prefix location match,
+inheritance of server defaults, errors with `file:line:col`, duplicate
+`listen` detection, and CGI extension-to-interpreter validation.
 
 ---
 

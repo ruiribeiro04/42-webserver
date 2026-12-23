@@ -1,8 +1,8 @@
 {
   "project": "webserv",
   "tagline": "an HTTP/1.1 server in strict C++98",
-  "version": "0.2.1",
-  "updated": "2026-12-19",
+  "version": "0.3.0",
+  "updated": "2026-12-23",
   "branch": "dev",
   "authors": ["PLACEHOLDER1", "PLACEHOLDER2"],
   "phases": [
@@ -44,16 +44,17 @@
       "slug": "config",
       "title": "Configuration subsystem",
       "estimate_hours": [10, 14],
-      "status": "todo",
+      "status": "done",
       "tasks": [
-        {"title": "Lexer (comments, quotes, tokens, line:col)", "done": false},
-        {"title": "Recursive-descent parser + immutable ConfigModel", "done": false},
-        {"title": "Validation: ports, duplicate listen, methods, units, roots", "done": false},
-        {"title": "Locations: longest prefix, inheritance, redirects, autoindex, index", "done": false},
-        {"title": "error_page, client_max_body_size, upload_store, cgi map", "done": false},
-        {"title": "configs/ fixtures: valid, invalid, eval scenarios", "done": false}
+        {"title": "Lexer (comments, quotes, tokens, line:col)", "done": true},
+        {"title": "Recursive-descent parser + immutable Config/Server/Location", "done": true},
+        {"title": "Validation: ports, duplicate listen, methods, units, roots", "done": true},
+        {"title": "Locations: longest prefix, inheritance, redirects, autoindex, index", "done": true},
+        {"title": "error_page, client_max_body_size, upload_store, cgi map", "done": true},
+        {"title": "configs/ fixtures: valid, invalid, eval scenarios", "done": true},
+        {"title": "Config grammar documented in docs/config-grammar.md", "done": true}
       ],
-      "gate": "unit + fixtures green; adversarial configs never crash; default path fallback"
+      "gate": "168 unit tests green; adversarial and invalid configs rejected with file:line:col; default config fallback"
     },
     {
       "id": 3,
