@@ -59,6 +59,10 @@ void	CgiProcess::start(const std::string &interpreter,
 	int	inputPipe[2];
 	int	outputPipe[2];
 
+	// Defensive: starting over a live exchange must not leak its child or
+	// pipes. Server already closes the slot first.
+	terminate();
+
 	if (::pipe(inputPipe) != 0)
 	{
 		throw SystemError("pipe", errno);

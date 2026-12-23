@@ -82,7 +82,7 @@ private:
 	int			findListener(int fd) const;
 	int			nextTimeout(int limit, std::size_t now) const;
 
-	const Config		&_config;
+	const Config		_config;
 	PollSet				_poll;
 	Listener			_listeners[SERVER_MAX_LISTENERS];
 	const ServerConfig	*_owners[SERVER_MAX_LISTENERS];

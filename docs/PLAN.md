@@ -450,7 +450,7 @@ a cookie/session demo (`www/cgi-bin/session.py`, server-side file store,
 `HttpOnly`/`Path`, forwarded `Cookie`/`Set-Cookie`), and conditional GET
 (`Last-Modified`, size+mtime `ETag`, `If-None-Match` → 304 with no body).
 HEAD was already covered by phase 5. Range/206, virtual hosts and an access
-log remain optional; the mandatory suite stays green (381 unit tests,
+log remain optional; the mandatory suite stays green (382 unit tests,
 38 integration cases).
 
 **Total: ≈120–165 h.** Bonus never starts before `v1.0-mandatory` exists.

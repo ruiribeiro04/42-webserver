@@ -177,7 +177,7 @@
         {"title": "HEAD, ETag/Last-Modified/304", "done": true},
         {"title": "Range/206, virtual hosts, access log", "done": false}
       ],
-      "gate": "bonus demos green; 381 unit + 38 integration; post-review hardening green (handler exception boundary, intermediate symlinks, CGI framing/cookies, socket write errors); mandatory suite still 100%. Range, virtual hosts and access log were deliberately not attempted"
+      "gate": "bonus demos green; 382 unit + 38 integration; post-review hardening green (handler exception boundary, intermediate symlinks, CGI framing/cookies, socket write errors); mandatory suite still 100%. Range, virtual hosts and access log were deliberately not attempted"
     }
   ],
   "requirements": [

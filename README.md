@@ -56,7 +56,7 @@ The default configuration listens on `127.0.0.1:8080`. Open
 ### Tests
 
 ```sh
-make test-fast   # unit tests (381)
+make test-fast   # unit tests (382)
 make test        # unit tests + raw-socket integration suite (38)
 make test-san    # the same under ASan/UBSan
 make check       # build, no-relink, tests, compliance, style, valgrind

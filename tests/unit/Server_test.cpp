@@ -211,6 +211,26 @@ TEST(server, stop_is_sticky)
 	CHECK(!server.step(0));
 }
 
+TEST(server, owns_a_copy_of_its_configuration)
+{
+	const int	port = freePort();
+	Server		server(Config::loadFromString("server { "
+			+ listenLine(port) + " root www; }", "server-test.conf"));
+	Socket		client;
+
+	CHECK_EQ(static_cast<std::size_t>(0), server.listenerCount());
+	server.open();
+	CHECK_EQ(static_cast<std::size_t>(1), server.listenerCount());
+	connectToLoopback(port, client);
+	sendAll(client.get(), "GET / HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 200 OK"));
+}
+
 TEST(server, open_twice_throws)
 {
 	const int	port = freePort();
