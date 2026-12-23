@@ -68,3 +68,26 @@ TEST(percent, accepts_printable_and_high_bytes)
 	PercentCodec::ensureNoControlCharacters("\xC3\xA9");
 	PercentCodec::ensureNoControlCharacters("");
 }
+
+TEST(percent, encodes_unsafe_bytes)
+{
+	CHECK_EQ(std::string("hello.txt"), PercentCodec::encode("hello.txt"));
+	CHECK_EQ(std::string("b%20b.txt"), PercentCodec::encode("b b.txt"));
+	CHECK_EQ(std::string("a%26b.txt"), PercentCodec::encode("a&b.txt"));
+	CHECK_EQ(std::string("%3Cscript%3E"), PercentCodec::encode("<script>"));
+	CHECK_EQ(std::string("caf%C3%A9"), PercentCodec::encode("caf\xc3\xa9"));
+	CHECK_EQ(std::string("%00"), PercentCodec::encode(std::string("\0", 1)));
+}
+
+TEST(percent, encode_path_keeps_slashes_only)
+{
+	CHECK_EQ(std::string("/a%20b/c"), PercentCodec::encodePath("/a b/c"));
+	CHECK_EQ(std::string("a%2Fb"), PercentCodec::encode("a/b"));
+	CHECK_EQ(std::string("a%3Fb%23c"), PercentCodec::encodePath("a?b#c"));
+}
+
+TEST(percent, encode_round_trips_through_decode)
+{
+	CHECK_EQ(std::string("a b/c&d.txt"),
+		PercentCodec::decode(PercentCodec::encode("a b/c&d.txt")));
+}

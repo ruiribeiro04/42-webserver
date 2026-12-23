@@ -103,6 +103,8 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-16 | Configuration is lexed, parsed and validated into immutable `Config`/`ServerConfig`/`Location` objects; flat inheritance (locations inherit the server, never another location); duplicate exact `host:port` is fatal; `cgi_ext` declares extensions and `cgi_path` maps an extension or sets a default interpreter; config files are capped at 1 MiB | No partially valid state reaches the server; every rejection carries `file:line:col`; the model is cheap to copy and safe to share with the event loop. |
 | D-17 | Fixed listener/client capacities with slot reuse (`SERVER_MAX_LISTENERS`, `SERVER_MAX_CLIENTS`), `signal()` plus a self-pipe for `SIGINT`/`SIGTERM`, and a monotonic millisecond clock passed explicitly into the state machines | Strict C++98 has no move semantics, so owning non-copyable sockets cannot live in standard containers without heap ownership; slots keep the loop allocation-free, the self-pipe makes shutdown immediate and the explicit clock makes deadline tests deterministic. `sigaction` is not in the subject's allowed function list; `signal` is. |
 | D-18 | Requests are parsed incrementally into an immutable `Request` under RFC 9112 framing: strict CRLF, no obs-fold, `Content-Length` XOR `Transfer-Encoding: chunked`, authority from absolute-form targets, and the body limit taken from the matched location before any body byte is buffered. Protocol errors throw `HttpError` with the status to send (400/408/413/414/431/501/505) and the connection closes after the error response | The parser is pure (no I/O), so it is exhaustively unit-testable; nothing is buffered before its size is authorised; rejecting ambiguous framing closes the request-smuggling class of bugs instead of guessing. |
+| D-19 | Static files must be regular files opened under the matched root, with symlinks refused (403, `O_NOFOLLOW`); directories redirect to a trailing slash, serve the first configured index, list when `autoindex on`, or return 403; error pages are resolved against the server root | One auditable rule closes both traversal and symlink escapes; `alias` needs path rewriting that the nginx subset does not require, so roots stay prefix-based. |
+| D-20 | Only the request-header deadline is absolute (slowloris defence); body and write deadlines restart on every byte of progress | A slow but steady client is legitimate; a stalled one must still be reaped. The 50 MB integration case depends on this. |
 
 ---
 
@@ -111,12 +113,13 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 ```
 headers/ + srcs/               one class per file, no namespaces
   Webserver                    argv/config → run(); top-level catch
-  Socket, PollSet, Signals     the ONLY layer that speaks POSIX
+  Socket, PollSet, Signals     the ONLY layer that speaks POSIX sockets
+  File, Directory              regular files and directory streams (RAII)
   Config, Parser, Server, Location
-  Request, RequestParser, Headers, Response, Router, CgiHandler
-  StaticFile, Autoindex, Redirect, Upload, Delete
-  Uri, Query, PathResolver, HttpStatus, Mime, HttpDate
-  Buffer, Str, Error, SystemError, UriError
+  Request, RequestParser, Headers, Response, StaticHandler
+  Upload, Delete, CgiHandler   phase 6-7 handlers
+  Uri, Query, PathResolver, HttpStatus, Mime, HttpDate, Html
+  Buffer, Str, PercentCodec, Error, SystemError, UriError
 tests/     unit (C++98) · integration (Python3) · stress/fuzz (Python3)
 configs/   default.conf · eval/*.conf · invalid/*.conf
 www/       demo static site + CGI + forms + uploads
@@ -138,16 +141,17 @@ Every state has a deadline. No state may wait without a timeout.
 
 ### Layering rules
 
-1. `Socket`, `Listener`, `PollSet`, `Signals` and `Clock` are the only code
-   with raw fds, `struct sockaddr`, `pollfd` or `clock_gettime`.
+1. `Socket`, `Listener`, `PollSet`, `Signals`, `Clock`, `File` and `Directory`
+   are the only code with raw fds, `struct sockaddr`, `pollfd`,
+   `clock_gettime` or directory streams.
 2. Nothing above them may call `read`/`write` directly.
 3. Handlers receive a resolved `Request` + `Location` and return a `Response`
    (or start an async CGI job); they never touch sockets.
 4. `Config`/`Parser` are pure: no I/O beyond opening the config file, no
    globals.
-5. Ownership is explicit: `Socket` owns, `Client` owns its buffers, and
-   `CgiHandler` owns its pipes and child; destructors release everything
-   (RAII).
+5. Ownership is explicit: `Socket` owns, `Client` owns its buffers and streamed
+   file, and `CgiHandler` owns its pipes and child; destructors release
+   everything (RAII).
 
 ---
 
@@ -330,12 +334,22 @@ binary on two ports inside `make test`.
 
 Response builder (`Date`, `Server`, `Content-Length`, `Content-Type`,
 `Connection`, `Allow`), default and configured error pages, method routing
-(405 + `Allow`), root/alias, index resolution, autoindex (escaped HTML), 301,
-streamed files, HEAD, 403/404 semantics, traversal/symlink policy.
+(405 + `Allow`), root-based mapping, index resolution, autoindex (escaped
+HTML), 301, streamed files, HEAD, 403/404 semantics, traversal/symlink policy.
+The configuration grammar has no `alias` directive; roots are always mapped by
+prefix (decision D-19).
 
 Gate: full static site in a real browser; byte-exact integration tests; status
 codes cross-checked with nginx; 50 MB file served while 1 KiB requests stay
 responsive.
+
+Delivered: `Response`, `StaticHandler`, `File`, `Directory` and `Html`; the
+event loop streams 64 KiB per writable event and applies HEAD semantics; the
+`www/` demo site (index, CSS, autoindex, redirect, configured 404) is served;
+nginx agrees on 200/301/404/403 for the same tree; the integration suite
+(18 cases) includes a 50 MB transfer that must not delay a small request.
+Browser validation stays on the phase 9 checklist because the dev shell has no
+browser.
 
 ### Phase 6 — POST uploads & DELETE (10–12 h)
 

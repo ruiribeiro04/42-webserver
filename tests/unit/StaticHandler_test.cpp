@@ -1,0 +1,225 @@
+#include "test_framework.hpp"
+#include "Config.hpp"
+#include "File.hpp"
+#include "HttpMethod.hpp"
+#include "HttpStatus.hpp"
+#include "Request.hpp"
+#include "Response.hpp"
+#include "StaticHandler.hpp"
+
+# include <cstddef>
+# include <string>
+
+static Config	handlerConfig(void)
+{
+	return (Config::loadFromString(
+		"server {"
+		" listen 127.0.0.1:8080;"
+		" root tests/fixtures/static;"
+		" index index.html;"
+		" error_page 404 /errors/404.html;"
+		" location / { allow_methods GET HEAD; }"
+		" location /listing { autoindex on; allow_methods GET HEAD; }"
+		" location /old { return 301 /new; }"
+		" location /post { allow_methods GET POST; }"
+		"}", "static-test.conf"));
+}
+
+static Request	makeRequest(const std::string &method,
+	const std::string &target)
+{
+	Headers	headers;
+
+	headers.add("Host", "test");
+	return (Request(method, HttpMethod::fromName(method), target,
+			Uri(target), "test", 1, 1, headers, "", true, false));
+}
+
+static StaticHandler::Outcome	run(const Config &config,
+	const Request &request, Response &response, File &file)
+{
+	StaticHandler		handler;
+	const ServerConfig	&server = config.serverAt(0);
+
+	return (handler.handle(request, server,
+			server.matchLocation(request.uri().path()), response, file));
+}
+
+TEST(static_handler, serves_the_index_with_a_streamed_file)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/"), response, file);
+	std::string		contentType;
+	std::string		length;
+
+	CHECK_EQ(StaticHandler::STREAM, outcome);
+	CHECK_EQ(HttpStatus::HTTP_OK, response.status());
+	CHECK(file.isOpen());
+	CHECK_EQ(static_cast<std::size_t>(149), file.size());
+	CHECK(response.getHeader("Content-Type", contentType));
+	CHECK_EQ(std::string("text/html"), contentType);
+	CHECK(response.getHeader("Content-Length", length));
+	CHECK_EQ(std::string("149"), length);
+}
+
+TEST(static_handler, serves_a_plain_file_with_its_media_type)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/hello.txt"), response, file);
+	std::string		contentType;
+
+	CHECK_EQ(StaticHandler::STREAM, outcome);
+	CHECK_EQ(HttpStatus::HTTP_OK, response.status());
+	CHECK_EQ(static_cast<std::size_t>(14), file.size());
+	CHECK(response.getHeader("Content-Type", contentType));
+	CHECK_EQ(std::string("text/plain"), contentType);
+}
+
+TEST(static_handler, a_missing_path_uses_the_configured_error_page)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/nowhere"), response, file);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_NOT_FOUND, response.status());
+	CHECK(!file.isOpen());
+	CHECK(response.body().find("custom 404") != std::string::npos);
+}
+
+TEST(static_handler, a_directory_without_a_slash_redirects)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/sub?page=2"), response, file);
+	std::string		location;
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_MOVED_PERMANENTLY, response.status());
+	CHECK(!file.isOpen());
+	CHECK(response.getHeader("Location", location));
+	CHECK_EQ(std::string("/sub/?page=2"), location);
+}
+
+TEST(static_handler, a_directory_slash_serves_its_index)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/sub/"), response, file);
+
+	CHECK_EQ(StaticHandler::STREAM, outcome);
+	CHECK_EQ(HttpStatus::HTTP_OK, response.status());
+	CHECK(file.isOpen());
+	CHECK_EQ(static_cast<std::size_t>(141), file.size());
+}
+
+TEST(static_handler, a_directory_without_an_index_is_forbidden)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/noindex/"), response, file);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_FORBIDDEN, response.status());
+	CHECK(!file.isOpen());
+}
+
+TEST(static_handler, autoindex_lists_and_escapes_names)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/listing/"), response, file);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_OK, response.status());
+	CHECK(!file.isOpen());
+	CHECK(response.body().find("Index of /listing/") != std::string::npos);
+	CHECK(response.body().find("href=\"a.txt\"") != std::string::npos);
+	CHECK(response.body().find("href=\"b%20b.txt\"") != std::string::npos);
+	CHECK(response.body().find("a&amp;b.txt") != std::string::npos);
+	CHECK(response.body().find("a&b.txt") == std::string::npos);
+}
+
+TEST(static_handler, a_redirect_location_wins)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/old"), response, file);
+	std::string		location;
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_MOVED_PERMANENTLY, response.status());
+	CHECK(response.getHeader("Location", location));
+	CHECK_EQ(std::string("/new"), location);
+}
+
+TEST(static_handler, a_disallowed_method_is_405_with_allow)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("POST", "/"), response, file);
+	std::string		allow;
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_METHOD_NOT_ALLOWED, response.status());
+	CHECK(response.getHeader("Allow", allow));
+	CHECK_EQ(std::string("GET, HEAD"), allow);
+}
+
+TEST(static_handler, an_allowed_but_unimplemented_method_is_501)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("POST", "/post"), response, file);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_NOT_IMPLEMENTED, response.status());
+}
+
+TEST(static_handler, symlinks_are_forbidden)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("GET", "/link-out"), response, file);
+
+	CHECK_EQ(StaticHandler::COMPLETE, outcome);
+	CHECK_EQ(HttpStatus::HTTP_FORBIDDEN, response.status());
+	CHECK(!file.isOpen());
+}
+
+TEST(static_handler, head_requests_are_handled_like_get)
+{
+	const Config	config = handlerConfig();
+	Response		response;
+	File			file;
+	const StaticHandler::Outcome	outcome = run(config,
+			makeRequest("HEAD", "/hello.txt"), response, file);
+
+	CHECK_EQ(StaticHandler::STREAM, outcome);
+	CHECK_EQ(HttpStatus::HTTP_OK, response.status());
+	CHECK(file.isOpen());
+}

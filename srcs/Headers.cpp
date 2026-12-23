@@ -28,6 +28,21 @@ void	Headers::add(const std::string &name, const std::string &value)
 	_fields.push_back(Field(name, value));
 }
 
+void	Headers::set(const std::string &name, const std::string &value)
+{
+	std::vector<Field>	kept;
+
+	for (std::size_t index = 0; index < _fields.size(); ++index)
+	{
+		if (!Str::equalsIgnoreCase(_fields[index].first, name))
+		{
+			kept.push_back(_fields[index]);
+		}
+	}
+	kept.push_back(Field(name, value));
+	_fields.swap(kept);
+}
+
 std::size_t	Headers::size(void) const
 {
 	return (_fields.size());

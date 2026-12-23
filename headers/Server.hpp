@@ -55,6 +55,7 @@ private:
 	// Returns false when the client was closed while reading.
 	bool	handleReadable(std::size_t slot, std::size_t now);
 	void	handleWritable(std::size_t slot, std::size_t now);
+	void	finishResponse(std::size_t slot, std::size_t now);
 
 	// Feeds buffered bytes through the parser until the request needs more
 	// input, a response is queued, or the connection fails.

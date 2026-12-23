@@ -1,0 +1,324 @@
+#include "StaticHandler.hpp"
+#include "Directory.hpp"
+#include "Html.hpp"
+#include "HttpMethod.hpp"
+#include "HttpStatus.hpp"
+#include "Mime.hpp"
+#include "PathResolver.hpp"
+#include "PercentCodec.hpp"
+#include "Str.hpp"
+#include "Uri.hpp"
+#include "UriError.hpp"
+
+# include <algorithm>
+# include <cstddef>
+# include <string>
+# include <vector>
+
+static const std::size_t	ERROR_PAGE_LIMIT = 1024UL * 1024UL;
+static const std::size_t	READ_CHUNK = 65536;
+
+static std::string	htmlPage(const std::string &title,
+	const std::string &extra)
+{
+	const std::string	escaped = Html::escape(title);
+	std::string			page("<!DOCTYPE html>\n<html>\n<head>\n");
+
+	page += "<meta charset=\"utf-8\">\n<title>";
+	page += escaped;
+	page += "</title>\n</head>\n<body>\n<h1>";
+	page += escaped;
+	page += "</h1>\n";
+	page += extra;
+	page += "</body>\n</html>\n";
+	return (page);
+}
+
+StaticHandler::StaticHandler(void)
+{
+}
+
+StaticHandler::StaticHandler(const StaticHandler &other)
+{
+	(void)other;
+}
+
+StaticHandler &StaticHandler::operator=(const StaticHandler &other)
+{
+	(void)other;
+	return (*this);
+}
+
+StaticHandler::~StaticHandler(void)
+{
+}
+
+StaticHandler::Outcome	StaticHandler::handle(const Request &request,
+	const ServerConfig &server, const Location &location, Response &response,
+	File &file) const
+{
+	if (location.hasRedirect())
+	{
+		return (redirect(location, response));
+	}
+	if (!location.allowsMethod(request.methodMask()))
+	{
+		return (methodNotAllowed(request, location, response));
+	}
+	if (request.methodMask() != HttpMethod::GET
+		&& request.methodMask() != HttpMethod::HEAD)
+	{
+		// POST/DELETE arrive in phases 6; claiming 200 here would be a lie.
+		error(server, location, HttpStatus::HTTP_NOT_IMPLEMENTED, response);
+		return (COMPLETE);
+	}
+	return (serve(request, server, location, response, file));
+}
+
+StaticHandler::Outcome	StaticHandler::redirect(const Location &location,
+	Response &response) const
+{
+	const std::string	&target = location.redirectTarget();
+	const unsigned		code = static_cast<unsigned>(location.redirectCode());
+
+	response.setStatus(code);
+	response.setHeader("Location", target);
+	response.setHeader("Content-Type", "text/html; charset=utf-8");
+	response.setBody(htmlPage(std::string(HttpStatus::reason(code)),
+			"<p><a href=\"" + Html::escape(target) + "\">"
+			+ Html::escape(target) + "</a></p>\n"));
+	return (COMPLETE);
+}
+
+StaticHandler::Outcome	StaticHandler::methodNotAllowed(
+	const Request &request, const Location &location, Response &response) const
+{
+	response.setStatus(HttpStatus::HTTP_METHOD_NOT_ALLOWED);
+	response.setHeader("Allow", HttpMethod::join(location.methods()));
+	response.setHeader("Content-Type", "text/html; charset=utf-8");
+	response.setBody(htmlPage("405 Method Not Allowed",
+			"<p>This resource does not accept "
+			+ Html::escape(request.method()) + ".</p>\n"));
+	return (COMPLETE);
+}
+
+StaticHandler::Outcome	StaticHandler::serve(const Request &request,
+	const ServerConfig &server, const Location &location, Response &response,
+	File &file) const
+{
+	std::string	path;
+
+	if (!PathResolver::join(location.root(), request.uri().segments(), path))
+	{
+		error(server, location, HttpStatus::HTTP_NOT_FOUND, response);
+		return (COMPLETE);
+	}
+	return (servePath(request, server, location, path, response, file));
+}
+
+StaticHandler::Outcome	StaticHandler::servePath(const Request &request,
+	const ServerConfig &server, const Location &location,
+	const std::string &path, Response &response, File &file) const
+{
+	const File::OpenResult	result = file.openRead(path);
+
+	if (result == File::DIRECTORY)
+	{
+		return (serveDirectory(request, server, location, path, response,
+				file));
+	}
+	if (result == File::OPENED)
+	{
+		deliver(response, file, path);
+		return (STREAM);
+	}
+	if (result == File::MISSING)
+	{
+		error(server, location, HttpStatus::HTTP_NOT_FOUND, response);
+		return (COMPLETE);
+	}
+	error(server, location, result == File::FAILED
+		? HttpStatus::HTTP_INTERNAL_SERVER_ERROR
+		: HttpStatus::HTTP_FORBIDDEN, response);
+	return (COMPLETE);
+}
+
+StaticHandler::Outcome	StaticHandler::serveDirectory(const Request &request,
+	const ServerConfig &server, const Location &location,
+	const std::string &path, Response &response, File &file) const
+{
+	if (!request.uri().endsWithSlash())
+	{
+		std::string	target = PercentCodec::encodePath(request.uri().path());
+
+		target += "/";
+		if (request.uri().hasQuery())
+		{
+			target += "?";
+			target += request.uri().query();
+		}
+		response.setStatus(HttpStatus::HTTP_MOVED_PERMANENTLY);
+		response.setHeader("Location", target);
+		response.setHeader("Content-Type", "text/html; charset=utf-8");
+		response.setBody(htmlPage("301 Moved Permanently",
+				"<p><a href=\"" + Html::escape(target) + "\">"
+				+ Html::escape(target) + "</a></p>\n"));
+		return (COMPLETE);
+	}
+
+	const std::vector<std::string>	&indexes = location.indexes();
+
+	for (std::size_t index = 0; index < indexes.size(); ++index)
+	{
+		File		candidate;
+		std::string	indexPath;
+
+		if (!PathResolver::isSafeSegment(indexes[index]))
+		{
+			continue;
+		}
+		indexPath = path;
+		if (!indexPath.empty() && indexPath[indexPath.size() - 1] != '/')
+		{
+			indexPath += "/";
+		}
+		indexPath += indexes[index];
+		if (candidate.openRead(indexPath) != File::OPENED)
+		{
+			continue;
+		}
+		file.swap(candidate);
+		deliver(response, file, indexPath);
+		return (STREAM);
+	}
+	if (location.autoindex())
+	{
+		return (listDirectory(request, path, response));
+	}
+	error(server, location, HttpStatus::HTTP_FORBIDDEN, response);
+	return (COMPLETE);
+}
+
+StaticHandler::Outcome	StaticHandler::listDirectory(const Request &request,
+	const std::string &path, Response &response) const
+{
+	Directory					directory;
+	std::vector<std::string>	names;
+	std::string					name;
+
+	if (!directory.open(path))
+	{
+		response.setStatus(HttpStatus::HTTP_FORBIDDEN);
+		response.setHeader("Content-Type", "text/html; charset=utf-8");
+		response.setBody(htmlPage("403 Forbidden", ""));
+		return (COMPLETE);
+	}
+	while (directory.next(name))
+	{
+		names.push_back(name);
+	}
+	std::sort(names.begin(), names.end());
+
+	std::string	list("<ul>\n");
+
+	for (std::size_t index = 0; index < names.size(); ++index)
+	{
+		const std::string	href = PercentCodec::encode(names[index]);
+		const std::string	label = Html::escape(names[index]);
+
+		list += "<li><a href=\"";
+		list += href;
+		list += "\">";
+		list += label;
+		list += "</a></li>\n";
+	}
+	list += "</ul>\n";
+
+	response.setStatus(HttpStatus::HTTP_OK);
+	response.setHeader("Content-Type", "text/html; charset=utf-8");
+	response.setBody(htmlPage("Index of " + request.uri().path(), list));
+	return (COMPLETE);
+}
+
+void	StaticHandler::deliver(Response &response, const File &file,
+	const std::string &path) const
+{
+	response.setStatus(HttpStatus::HTTP_OK);
+	response.setHeader("Content-Type", Mime::forPath(path));
+	response.setHeader("Content-Length",
+		Str::fromUnsigned(static_cast<unsigned long>(file.size())));
+}
+
+void	StaticHandler::error(const ServerConfig &server,
+	const Location &location, unsigned status, Response &response) const
+{
+	std::string	configured;
+	std::string	body;
+	std::string	contentType;
+
+	if (location.errorPage(static_cast<int>(status), configured))
+	{
+		loadErrorPage(server, configured, body, contentType);
+	}
+	if (body.empty())
+	{
+		const std::string	reason(HttpStatus::reason(status));
+
+		body = htmlPage(Str::fromUnsigned(
+					static_cast<unsigned long>(status)) + " " + reason,
+				"<p>The server could not complete this request.</p>\n");
+		contentType = "text/html; charset=utf-8";
+	}
+	response.setStatus(status);
+	response.setHeader("Content-Type", contentType);
+	response.setBody(body);
+}
+
+bool	StaticHandler::loadErrorPage(const ServerConfig &server,
+	const std::string &configured, std::string &body,
+	std::string &contentType) const
+{
+	std::string	path;
+
+	try
+	{
+		const Uri	uri(configured);
+
+		if (!PathResolver::join(server.root(), uri.segments(), path))
+		{
+			return (false);
+		}
+	}
+	catch (const UriError &)
+	{
+		return (false);
+	}
+
+	File	file;
+
+	if (file.openRead(path) != File::OPENED)
+	{
+		return (false);
+	}
+
+	char		buffer[READ_CHUNK];
+	std::string	contents;
+
+	for (;;)
+	{
+		const std::size_t	count = file.read(buffer, sizeof(buffer));
+
+		if (count == 0)
+		{
+			break;
+		}
+		if (contents.size() + count > ERROR_PAGE_LIMIT)
+		{
+			return (false);
+		}
+		contents.append(buffer, count);
+	}
+	body = contents;
+	contentType = Mime::forPath(path);
+	return (true);
+}

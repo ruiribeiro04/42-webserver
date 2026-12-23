@@ -2,11 +2,14 @@
 #include "Clock.hpp"
 #include "Error.hpp"
 #include "HttpError.hpp"
+#include "HttpMethod.hpp"
 #include "HttpStatus.hpp"
 #include "Location.hpp"
 #include "Logger.hpp"
 #include "Request.hpp"
+#include "Response.hpp"
 #include "Signals.hpp"
+#include "StaticHandler.hpp"
 #include "Str.hpp"
 
 # include <cerrno>
@@ -15,42 +18,26 @@
 
 const int	Server::POLL_TIMEOUT_MS = 200;
 
-// Phase 4 responses are minimal: the parser owns the protocol, the response
-// engine (phase 5) replaces both builders with the real router and error
-// pages. The wire format is already final, so tests can assert on it.
-static std::string	buildResponse(unsigned status, const std::string &body,
-	bool keepAlive, const std::string &contentType)
-{
-	std::string	response("HTTP/1.1 ");
+static const std::size_t	FILE_BUDGET = 64UL * 1024UL;
 
-	response += Str::fromUnsigned(static_cast<unsigned long>(status));
-	response += " ";
-	response += HttpStatus::reason(status);
-	response += "\r\nContent-Type: ";
-	response += contentType;
-	response += "\r\nContent-Length: ";
-	response += Str::fromUnsigned(static_cast<unsigned long>(body.size()));
-	response += "\r\nConnection: ";
-	response += keepAlive ? "keep-alive" : "close";
-	response += "\r\n\r\n";
-	response += body;
-	return (response);
-}
-
-static std::string	placeholderResponse(bool keepAlive)
-{
-	return (buildResponse(HttpStatus::HTTP_OK, "webserv placeholder\n",
-			keepAlive, "text/plain"));
-}
-
+// Parser and early error replies before a handler runs (bad request, timeout,
+// body too large). The handler/response engine produces every other reply.
 static std::string	errorResponse(unsigned status)
 {
 	std::string	body(Str::fromUnsigned(static_cast<unsigned long>(status)));
+	std::string	response("HTTP/1.1 ");
 
 	body += " ";
 	body += HttpStatus::reason(status);
 	body += "\n";
-	return (buildResponse(status, body, false, "text/plain"));
+	response += Str::fromUnsigned(static_cast<unsigned long>(status));
+	response += " ";
+	response += HttpStatus::reason(status);
+	response += "\r\nContent-Type: text/plain\r\nContent-Length: ";
+	response += Str::fromUnsigned(static_cast<unsigned long>(body.size()));
+	response += "\r\nConnection: close\r\n\r\n";
+	response += body;
+	return (response);
 }
 
 Server::Server(const Config &config)
@@ -285,6 +272,11 @@ bool	Server::handleReadable(std::size_t slot, std::size_t now)
 		closeClient(slot);
 		return (false);
 	}
+	if (client.state() == Client::READING_BODY)
+	{
+		// The body deadline measures a stall, not the total upload time.
+		client.setState(Client::READING_BODY, now);
+	}
 	return (processInput(slot, now));
 }
 
@@ -350,8 +342,13 @@ bool	Server::processInput(std::size_t slot, std::size_t now)
 void	Server::handleWritable(std::size_t slot, std::size_t now)
 {
 	Client	&client = _clients[slot];
+	const std::size_t	written = client.flush();
 
-	client.flush();
+	if (written != 0 && client.state() == Client::WRITING)
+	{
+		// Progress extends the write deadline; only a stalled client expires.
+		client.setState(Client::WRITING, now);
+	}
 	if (!client.output().empty())
 	{
 		return;
@@ -361,6 +358,22 @@ void	Server::handleWritable(std::size_t slot, std::size_t now)
 		closeClient(slot);
 		return;
 	}
+	if (client.hasFile())
+	{
+		const bool	more = client.streamFile(FILE_BUDGET);
+
+		if (more || !client.output().empty())
+		{
+			return;
+		}
+	}
+	finishResponse(slot, now);
+}
+
+void	Server::finishResponse(std::size_t slot, std::size_t now)
+{
+	Client	&client = _clients[slot];
+
 	if (client.state() == Client::READING_BODY)
 	{
 		_poll.setEvents(client.fd(), PollSet::READABLE);
@@ -379,16 +392,38 @@ void	Server::handleWritable(std::size_t slot, std::size_t now)
 	closeClient(slot);
 }
 
-// Phase 4 placeholder: a complete request gets a fixed 200. The router and the
-// real handlers replace this in phase 5.
 void	Server::dispatch(Client &client, std::size_t now)
 {
-	const Request	&request = client.parser().request();
+	const Request		&request = client.parser().request();
+	const ServerConfig	*server = client.server();
+	const Location		&location = server->matchLocation(
+			request.uri().path());
+	StaticHandler		handler;
+	Response			response;
+	File				file;
+	const StaticHandler::Outcome	outcome = handler.handle(request, *server,
+			location, response, file);
+	const bool			headOnly =
+		request.methodMask() == HttpMethod::HEAD;
+	const bool			keepAlive = request.keepAlive();
 
-	Logger::debug(request.method() + " " + request.target() + " from "
-		+ client.peer());
-	client.setKeepAlive(request.keepAlive());
-	client.output().append(placeholderResponse(request.keepAlive()));
+	Logger::debug(request.method() + " " + request.target() + " -> "
+		+ Str::fromUnsigned(
+			static_cast<unsigned long>(response.status())) + " ("
+		+ client.peer() + ")");
+	response.setKeepAlive(keepAlive);
+	response.setHeadOnly(headOnly);
+	client.setKeepAlive(keepAlive);
+	if (outcome == StaticHandler::STREAM && !headOnly)
+	{
+		client.output().append(response.head());
+		client.startFile(file, file.size());
+	}
+	else
+	{
+		file.close();
+		client.output().append(response.serialize());
+	}
 	client.setState(Client::WRITING, now);
 	_poll.setEvents(client.fd(), PollSet::WRITABLE);
 }

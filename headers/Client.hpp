@@ -5,6 +5,7 @@
 # include <string>
 
 # include "Buffer.hpp"
+# include "File.hpp"
 # include "RequestParser.hpp"
 # include "Socket.hpp"
 
@@ -67,6 +68,13 @@ public:
 	bool	keepAlive(void) const;
 	void	setKeepAlive(bool keepAlive);
 
+	// Streamed payload: `remaining` bytes of `file` (swapped in) still have
+	// to be sent. streamFile() queues at most `budget` bytes and returns false
+	// when the payload is exhausted.
+	void	startFile(File &file, std::size_t remaining);
+	bool	hasFile(void) const;
+	bool	streamFile(std::size_t budget);
+
 	State	state(void) const;
 	void	setState(State state, std::size_t now);
 
@@ -91,6 +99,8 @@ private:
 	const ServerConfig	*_server;
 	std::string			_peer;
 	bool				_keepAlive;
+	File				_file;
+	std::size_t			_fileRemaining;
 };
 
 #endif

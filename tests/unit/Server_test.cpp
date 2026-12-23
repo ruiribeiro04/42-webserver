@@ -75,7 +75,7 @@ static std::size_t	countOccurrences(const std::string &text,
 	return (count);
 }
 
-TEST(server, serves_a_placeholder_response_on_two_ports)
+TEST(server, serves_the_static_site_on_two_ports)
 {
 	const int	first = freePort();
 	const int	second = freePort();
@@ -91,10 +91,12 @@ TEST(server, serves_a_placeholder_response_on_two_ports)
 	const std::string	firstResponse = exchange(server, first);
 	const std::string	secondResponse = exchange(server, second);
 
-	CHECK(firstResponse.find("HTTP/1.1 200 OK\r\n") == 0);
-	CHECK(firstResponse.find("webserv placeholder") != std::string::npos);
-	CHECK(secondResponse.find("HTTP/1.1 200 OK\r\n") == 0);
-	CHECK(secondResponse.find("webserv placeholder") != std::string::npos);
+	CHECK_EQ(static_cast<std::size_t>(0),
+		firstResponse.find("HTTP/1.1 200 OK\r\n"));
+	CHECK(firstResponse.find("<h1>webserv</h1>") != std::string::npos);
+	CHECK_EQ(static_cast<std::size_t>(0),
+		secondResponse.find("HTTP/1.1 200 OK\r\n"));
+	CHECK(secondResponse.find("<h1>webserv</h1>") != std::string::npos);
 	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
 }
 
@@ -280,7 +282,7 @@ TEST(server, waits_for_the_whole_body_before_responding)
 	const std::string	response = readUntilEof(client.get());
 
 	CHECK_EQ(static_cast<std::size_t>(0),
-		response.find("HTTP/1.1 200 OK"));
+		response.find("HTTP/1.1 501 Not Implemented"));
 	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
 }
 
@@ -293,8 +295,9 @@ TEST(server, serves_pipelined_requests_on_one_connection)
 
 	server.open();
 	connectToLoopback(port, client);
-	sendAll(client.get(), "GET /one HTTP/1.1\r\nHost: test\r\n\r\n"
-		"GET /two HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+	sendAll(client.get(), "GET / HTTP/1.1\r\nHost: test\r\n\r\n"
+		"GET /style.css HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
 	drive(server);
 	const std::string	response = readUntilEof(client.get());
 
@@ -324,7 +327,8 @@ TEST(server, expect_continue_gets_an_interim_response)
 	drive(server);
 	const std::string	final = readUntilEof(client.get());
 
-	CHECK_EQ(static_cast<std::size_t>(0), final.find("HTTP/1.1 200 OK"));
+	CHECK_EQ(static_cast<std::size_t>(0),
+		final.find("HTTP/1.1 501 Not Implemented"));
 	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
 }
 
@@ -375,4 +379,104 @@ TEST(server, expires_a_stalled_body_at_the_body_deadline)
 
 	CHECK_EQ(static_cast<std::size_t>(0),
 		response.find("HTTP/1.1 408 Request Timeout"));
+}
+
+TEST(server, head_returns_the_length_without_the_body)
+{
+	const int	port = freePort();
+	const Config	config = singleServer(port);
+	Server		server(config);
+	Socket		client;
+	File		index;
+
+	CHECK_EQ(File::OPENED, index.openRead("www/index.html"));
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "HEAD / HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 200 OK"));
+	CHECK(response.find("Content-Length: "
+			+ Str::fromUnsigned(static_cast<unsigned long>(index.size())))
+		!= std::string::npos);
+	CHECK(response.find("<h1>webserv</h1>") == std::string::npos);
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
+TEST(server, a_missing_path_returns_404)
+{
+	const int	port = freePort();
+	const Config	config = singleServer(port);
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "GET /no-such-page HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 404 Not Found"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
+TEST(server, a_directory_redirects_then_lists)
+{
+	const int	port = freePort();
+	const Config	config = Config::loadFromString("server { "
+			+ listenLine(port) + " root www; index index.html;"
+			" location / { allow_methods GET HEAD; }"
+			" location /files { autoindex on; } }",
+			"server-test.conf");
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "GET /files HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
+	drive(server);
+	const std::string	redirect = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		redirect.find("HTTP/1.1 301 Moved Permanently"));
+	CHECK(redirect.find("\r\nLocation: /files/\r\n") != std::string::npos);
+
+	connectToLoopback(port, client);
+	sendAll(client.get(), "GET /files/ HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
+	drive(server);
+	const std::string	listing = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		listing.find("HTTP/1.1 200 OK"));
+	CHECK(listing.find("href=\"readme.txt\"") != std::string::npos);
+	CHECK(listing.find("href=\"data.json\"") != std::string::npos);
+}
+
+TEST(server, a_disallowed_method_returns_405_with_allow)
+{
+	const int	port = freePort();
+	const Config	config = Config::loadFromString("server { "
+			+ listenLine(port) + " root www;"
+			" location / { allow_methods GET; } }", "server-test.conf");
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "POST / HTTP/1.1\r\nHost: test\r\n"
+		"Content-Length: 0\r\nConnection: close\r\n\r\n");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 405 Method Not Allowed"));
+	CHECK(response.find("\r\nAllow: GET\r\n") != std::string::npos);
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
 }

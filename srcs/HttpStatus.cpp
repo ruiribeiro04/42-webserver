@@ -16,8 +16,14 @@ const char	*HttpStatus::reason(unsigned code)
 		return ("Moved Permanently");
 	case HTTP_FOUND:
 		return ("Found");
+	case HTTP_SEE_OTHER:
+		return ("See Other");
 	case HTTP_NOT_MODIFIED:
 		return ("Not Modified");
+	case HTTP_TEMPORARY_REDIRECT:
+		return ("Temporary Redirect");
+	case HTTP_PERMANENT_REDIRECT:
+		return ("Permanent Redirect");
 	case HTTP_BAD_REQUEST:
 		return ("Bad Request");
 	case HTTP_FORBIDDEN:
@@ -67,7 +73,9 @@ bool	HttpStatus::isSuccess(unsigned code)
 
 bool	HttpStatus::isRedirect(unsigned code)
 {
-	return (code == HTTP_MOVED_PERMANENTLY || code == HTTP_FOUND);
+	return (code == HTTP_MOVED_PERMANENTLY || code == HTTP_FOUND
+		|| code == HTTP_SEE_OTHER || code == HTTP_TEMPORARY_REDIRECT
+		|| code == HTTP_PERMANENT_REDIRECT);
 }
 
 bool	HttpStatus::isError(unsigned code)

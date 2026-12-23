@@ -19,8 +19,14 @@ TEST(status, reason_phrases_match_rfc9110)
 	CHECK_EQ(std::string("Moved Permanently"),
 		reasonOf(HttpStatus::HTTP_MOVED_PERMANENTLY));
 	CHECK_EQ(std::string("Found"), reasonOf(HttpStatus::HTTP_FOUND));
+	CHECK_EQ(std::string("See Other"),
+		reasonOf(HttpStatus::HTTP_SEE_OTHER));
 	CHECK_EQ(std::string("Not Modified"),
 		reasonOf(HttpStatus::HTTP_NOT_MODIFIED));
+	CHECK_EQ(std::string("Temporary Redirect"),
+		reasonOf(HttpStatus::HTTP_TEMPORARY_REDIRECT));
+	CHECK_EQ(std::string("Permanent Redirect"),
+		reasonOf(HttpStatus::HTTP_PERMANENT_REDIRECT));
 	CHECK_EQ(std::string("Bad Request"),
 		reasonOf(HttpStatus::HTTP_BAD_REQUEST));
 	CHECK_EQ(std::string("Forbidden"), reasonOf(HttpStatus::HTTP_FORBIDDEN));
@@ -74,6 +80,9 @@ TEST(status, classes)
 	CHECK(!HttpStatus::isSuccess(HttpStatus::HTTP_MOVED_PERMANENTLY));
 	CHECK(HttpStatus::isRedirect(HttpStatus::HTTP_MOVED_PERMANENTLY));
 	CHECK(HttpStatus::isRedirect(HttpStatus::HTTP_FOUND));
+	CHECK(HttpStatus::isRedirect(HttpStatus::HTTP_SEE_OTHER));
+	CHECK(HttpStatus::isRedirect(HttpStatus::HTTP_TEMPORARY_REDIRECT));
+	CHECK(HttpStatus::isRedirect(HttpStatus::HTTP_PERMANENT_REDIRECT));
 	CHECK(!HttpStatus::isRedirect(HttpStatus::HTTP_NOT_MODIFIED));
 	CHECK(HttpStatus::isError(HttpStatus::HTTP_BAD_REQUEST));
 	CHECK(HttpStatus::isError(HttpStatus::HTTP_INTERNAL_SERVER_ERROR));
