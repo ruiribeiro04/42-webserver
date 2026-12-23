@@ -44,12 +44,35 @@ static std::string	exchange(Server &server, int port)
 	Socket	client;
 
 	connectToLoopback(port, client);
-	sendAll(client.get(), "GET / HTTP/1.1\r\nHost: test\r\n\r\n");
+	sendAll(client.get(), "GET / HTTP/1.1\r\nHost: test\r\n"
+		"Connection: close\r\n\r\n");
 	for (int step = 0; step < 50; ++step)
 	{
 		server.step(0);
 	}
 	return (readUntilEof(client.get()));
+}
+
+static void	drive(Server &server)
+{
+	for (int step = 0; step < 50; ++step)
+	{
+		server.step(0);
+	}
+}
+
+static std::size_t	countOccurrences(const std::string &text,
+	const std::string &needle)
+{
+	std::size_t	count = 0;
+	std::size_t	position = text.find(needle);
+
+	while (position != std::string::npos)
+	{
+		++count;
+		position = text.find(needle, position + needle.size());
+	}
+	return (count);
 }
 
 TEST(server, serves_a_placeholder_response_on_two_ports)
@@ -149,7 +172,15 @@ TEST(server, expires_idle_clients_at_their_deadline)
 	server.step(0, Client::HEAD_TIMEOUT_MS - 1);
 	CHECK_EQ(static_cast<std::size_t>(1), server.clientCount());
 	server.step(0, Client::HEAD_TIMEOUT_MS);
+	for (int step = 0; step < 20 && server.clientCount() > 0; ++step)
+	{
+		server.step(0, Client::HEAD_TIMEOUT_MS);
+	}
 	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 408 Request Timeout"));
 }
 
 TEST(server, a_signal_stops_the_loop)
@@ -205,4 +236,143 @@ TEST(server, listener_port_is_bounds_checked)
 
 	server.open();
 	CHECK_THROWS(server.listenerPort(1), Error);
+}
+
+TEST(server, rejects_a_malformed_request_with_400)
+{
+	const int	port = freePort();
+	const Config	config = singleServer(port);
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "GET / HTTP/1.1\r\n\r\n");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 400 Bad Request"));
+	CHECK_EQ(static_cast<std::size_t>(1),
+		countOccurrences(response, "Connection: close"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
+TEST(server, waits_for_the_whole_body_before_responding)
+{
+	const int	port = freePort();
+	const Config	config = singleServer(port);
+	Server		server(config);
+	Socket		client;
+	struct pollfd	entry;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "POST / HTTP/1.1\r\nHost: test\r\n"
+		"Content-Length: 4\r\nConnection: close\r\n\r\nab");
+	drive(server);
+	entry.fd = client.get();
+	entry.events = POLLIN;
+	entry.revents = 0;
+	CHECK_EQ(0, ::poll(&entry, 1, 0));
+	sendAll(client.get(), "cd");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 200 OK"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
+TEST(server, serves_pipelined_requests_on_one_connection)
+{
+	const int	port = freePort();
+	const Config	config = singleServer(port);
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "GET /one HTTP/1.1\r\nHost: test\r\n\r\n"
+		"GET /two HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(2),
+		countOccurrences(response, "HTTP/1.1 200 OK"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
+TEST(server, expect_continue_gets_an_interim_response)
+{
+	const int	port = freePort();
+	const Config	config = singleServer(port);
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "POST / HTTP/1.1\r\nHost: test\r\n"
+		"Expect: 100-continue\r\nContent-Length: 4\r\n"
+		"Connection: close\r\n\r\n");
+	drive(server);
+	const std::string	interim = readAtLeast(client.get(), 25);
+
+	CHECK_EQ(std::string("HTTP/1.1 100 Continue\r\n\r\n"),
+		interim.substr(0, 25));
+	sendAll(client.get(), "data");
+	drive(server);
+	const std::string	final = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0), final.find("HTTP/1.1 200 OK"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
+TEST(server, rejects_a_body_over_the_limit_with_413)
+{
+	const int	port = freePort();
+	const Config	config = Config::loadFromString("server { "
+			+ listenLine(port) + " root www; client_max_body_size 4; }",
+			"server-test.conf");
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	sendAll(client.get(), "POST / HTTP/1.1\r\nHost: test\r\n"
+		"Content-Length: 5\r\n\r\nhello");
+	drive(server);
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 413 Content Too Large"));
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+}
+
+TEST(server, expires_a_stalled_body_at_the_body_deadline)
+{
+	const int	port = freePort();
+	const Config	config = singleServer(port);
+	Server		server(config);
+	Socket		client;
+
+	server.open();
+	connectToLoopback(port, client);
+	server.step(0, 0);
+	sendAll(client.get(), "POST / HTTP/1.1\r\nHost: test\r\n"
+		"Content-Length: 4\r\n\r\nab");
+	server.step(0, 0);
+	CHECK_EQ(static_cast<std::size_t>(1), server.clientCount());
+	server.step(0, Client::BODY_TIMEOUT_MS - 1);
+	CHECK_EQ(static_cast<std::size_t>(1), server.clientCount());
+	server.step(0, Client::BODY_TIMEOUT_MS);
+	for (int step = 0; step < 20 && server.clientCount() > 0; ++step)
+	{
+		server.step(0, Client::BODY_TIMEOUT_MS);
+	}
+	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
+	const std::string	response = readUntilEof(client.get());
+
+	CHECK_EQ(static_cast<std::size_t>(0),
+		response.find("HTTP/1.1 408 Request Timeout"));
 }

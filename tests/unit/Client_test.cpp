@@ -1,5 +1,6 @@
 #include "test_framework.hpp"
 #include "Client.hpp"
+#include "RequestParser.hpp"
 #include "support/TestSocket.hpp"
 
 # include <cstddef>
@@ -69,6 +70,9 @@ TEST(client, every_state_has_its_own_deadline)
 	Client			client;
 
 	client.open(pair.first(), NULL, "peer", 100);
+	client.setState(Client::READING_BODY, 300);
+	CHECK_EQ(static_cast<std::size_t>(300) + Client::BODY_TIMEOUT_MS,
+		client.deadline());
 	client.setState(Client::WRITING, 500);
 	CHECK_EQ(static_cast<std::size_t>(500) + Client::WRITE_TIMEOUT_MS,
 		client.deadline());
@@ -88,6 +92,8 @@ TEST(client, close_returns_the_slot_to_its_pristine_state)
 	client.open(pair.first(), NULL, "peer", 0);
 	client.input().append("request");
 	client.output().append("response");
+	client.parser().setBodyLimit(7UL);
+	client.setKeepAlive(true);
 	client.close();
 	CHECK(!client.isOpen());
 	CHECK_EQ(-1, client.fd());
@@ -96,6 +102,23 @@ TEST(client, close_returns_the_slot_to_its_pristine_state)
 	CHECK(client.output().empty());
 	CHECK(client.peer().empty());
 	CHECK_EQ(static_cast<std::size_t>(0), client.deadline());
+	CHECK(!client.keepAlive());
+	CHECK_EQ(static_cast<unsigned long>(RequestParser::DEFAULT_BODY_LIMIT),
+		client.parser().bodyLimit());
+	CHECK(!client.parser().headComplete());
+}
+
+TEST(client, keep_alive_is_off_until_the_response_sets_it)
+{
+	TestSocketPair	pair;
+	Client			client;
+
+	client.open(pair.first(), NULL, "peer", 0);
+	CHECK(!client.keepAlive());
+	client.setKeepAlive(true);
+	CHECK(client.keepAlive());
+	client.setKeepAlive(false);
+	CHECK(!client.keepAlive());
 }
 
 TEST(client, open_closes_a_previous_socket)

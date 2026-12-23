@@ -5,6 +5,7 @@
 # include <string>
 
 # include "Buffer.hpp"
+# include "RequestParser.hpp"
 # include "Socket.hpp"
 
 class ServerConfig;
@@ -21,12 +22,14 @@ public:
 	enum State
 	{
 		READING_REQUEST = 0,
+		READING_BODY,
 		WRITING,
 		CLOSING,
 		CLOSED
 	};
 
 	static const std::size_t	HEAD_TIMEOUT_MS;
+	static const std::size_t	BODY_TIMEOUT_MS;
 	static const std::size_t	WRITE_TIMEOUT_MS;
 	static const std::size_t	MAX_INPUT;
 
@@ -55,6 +58,15 @@ public:
 	Buffer	&input(void);
 	Buffer	&output(void);
 
+	// Incremental parser for the request currently being read. reset() is
+	// called by the owner when the connection goes back to reading.
+	RequestParser	&parser(void);
+
+	// Whether the response now being written may be followed by another
+	// request on this connection.
+	bool	keepAlive(void) const;
+	void	setKeepAlive(bool keepAlive);
+
 	State	state(void) const;
 	void	setState(State state, std::size_t now);
 
@@ -73,10 +85,12 @@ private:
 	Socket				_socket;
 	Buffer				_input;
 	Buffer				_output;
+	RequestParser		_parser;
 	State				_state;
 	std::size_t			_deadline;
 	const ServerConfig	*_server;
 	std::string			_peer;
+	bool				_keepAlive;
 };
 
 #endif

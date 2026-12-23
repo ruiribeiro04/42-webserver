@@ -1,7 +1,11 @@
 #include "Server.hpp"
 #include "Clock.hpp"
 #include "Error.hpp"
+#include "HttpError.hpp"
+#include "HttpStatus.hpp"
+#include "Location.hpp"
 #include "Logger.hpp"
+#include "Request.hpp"
 #include "Signals.hpp"
 #include "Str.hpp"
 
@@ -11,19 +15,42 @@
 
 const int	Server::POLL_TIMEOUT_MS = 200;
 
-static const std::size_t	HEAD_LIMIT = 8UL * 1024UL;
-
-static std::string	placeholderResponse(void)
+// Phase 4 responses are minimal: the parser owns the protocol, the response
+// engine (phase 5) replaces both builders with the real router and error
+// pages. The wire format is already final, so tests can assert on it.
+static std::string	buildResponse(unsigned status, const std::string &body,
+	bool keepAlive, const std::string &contentType)
 {
-	static const char	BODY[] = "webserv placeholder\n";
-	std::string			response("HTTP/1.1 200 OK\r\n");
+	std::string	response("HTTP/1.1 ");
 
-	response += "Content-Type: text/plain\r\n";
-	response += "Content-Length: ";
-	response += Str::fromUnsigned(static_cast<unsigned long>(sizeof(BODY) - 1));
-	response += "\r\nConnection: close\r\n\r\n";
-	response += BODY;
+	response += Str::fromUnsigned(static_cast<unsigned long>(status));
+	response += " ";
+	response += HttpStatus::reason(status);
+	response += "\r\nContent-Type: ";
+	response += contentType;
+	response += "\r\nContent-Length: ";
+	response += Str::fromUnsigned(static_cast<unsigned long>(body.size()));
+	response += "\r\nConnection: ";
+	response += keepAlive ? "keep-alive" : "close";
+	response += "\r\n\r\n";
+	response += body;
 	return (response);
+}
+
+static std::string	placeholderResponse(bool keepAlive)
+{
+	return (buildResponse(HttpStatus::HTTP_OK, "webserv placeholder\n",
+			keepAlive, "text/plain"));
+}
+
+static std::string	errorResponse(unsigned status)
+{
+	std::string	body(Str::fromUnsigned(static_cast<unsigned long>(status)));
+
+	body += " ";
+	body += HttpStatus::reason(status);
+	body += "\n";
+	return (buildResponse(status, body, false, "text/plain"));
 }
 
 Server::Server(const Config &config)
@@ -246,50 +273,142 @@ bool	Server::handleReadable(std::size_t slot, std::size_t now)
 {
 	Client	&client = _clients[slot];
 
+	// While a response is being written the parser is not consuming input, so
+	// there is nothing useful to read; poll() already told us about HUP/errors.
+	if (client.state() != Client::READING_REQUEST
+		&& client.state() != Client::READING_BODY)
+	{
+		return (true);
+	}
 	if (!client.readSocket())
 	{
 		closeClient(slot);
 		return (false);
 	}
-	if (client.state() != Client::READING_REQUEST)
-	{
-		return (true);
-	}
+	return (processInput(slot, now));
+}
 
-	std::size_t	position = 0;
+bool	Server::processInput(std::size_t slot, std::size_t now)
+{
+	Client	&client = _clients[slot];
 
-	if (client.input().find("\r\n\r\n", 0, position))
+	while (client.isOpen()
+		&& (client.state() == Client::READING_REQUEST
+			|| client.state() == Client::READING_BODY))
 	{
+		try
+		{
+			RequestParser	&parser = client.parser();
+
+			if (!parser.headComplete())
+			{
+				if (!parser.consumeHead(client.input()))
+				{
+					return (true);
+				}
+				const Location	&location =
+					client.server()->matchLocation(parser.uri().path());
+
+				parser.setBodyLimit(location.clientMaxBodySize());
+				if (!parser.chunked()
+					&& parser.contentLength() > parser.bodyLimit())
+				{
+					throw HttpError(HttpStatus::HTTP_CONTENT_TOO_LARGE,
+						"request body is larger than "
+						"client_max_body_size");
+				}
+				if (parser.expectsContinue())
+				{
+					client.output().append("HTTP/1.1 100 Continue\r\n\r\n");
+					_poll.setEvents(client.fd(),
+						PollSet::READABLE | PollSet::WRITABLE);
+				}
+			}
+			if (!parser.consumeBody(client.input()))
+			{
+				client.setState(Client::READING_BODY, now);
+				return (true);
+			}
+		}
+		catch (const HttpError &error)
+		{
+			respondError(slot, error.status(), now);
+			return (false);
+		}
+		catch (const Error &error)
+		{
+			Logger::error(std::string("request failed: ") + error.what());
+			respondError(slot, HttpStatus::HTTP_INTERNAL_SERVER_ERROR, now);
+			return (false);
+		}
 		dispatch(client, now);
-		_poll.setEvents(client.fd(), PollSet::WRITABLE);
 		return (true);
-	}
-	if (client.input().size() > HEAD_LIMIT)
-	{
-		closeClient(slot);
-		return (false);
 	}
 	return (true);
 }
 
 void	Server::handleWritable(std::size_t slot, std::size_t now)
 {
-	(void)now;
 	Client	&client = _clients[slot];
 
 	client.flush();
-	if (client.output().empty())
+	if (!client.output().empty())
+	{
+		return;
+	}
+	if (client.state() == Client::CLOSING)
 	{
 		closeClient(slot);
+		return;
 	}
+	if (client.state() == Client::READING_BODY)
+	{
+		_poll.setEvents(client.fd(), PollSet::READABLE);
+		(void)processInput(slot, now);
+		return;
+	}
+	if (client.state() == Client::WRITING && client.keepAlive())
+	{
+		client.parser().reset();
+		client.setKeepAlive(false);
+		client.setState(Client::READING_REQUEST, now);
+		_poll.setEvents(client.fd(), PollSet::READABLE);
+		(void)processInput(slot, now);
+		return;
+	}
+	closeClient(slot);
 }
 
-// Phase 3 placeholder: any complete request head gets a fixed 200 response
-// and the connection closes. The real router replaces this in phase 5.
+// Phase 4 placeholder: a complete request gets a fixed 200. The router and the
+// real handlers replace this in phase 5.
 void	Server::dispatch(Client &client, std::size_t now)
 {
-	client.output().append(placeholderResponse());
+	const Request	&request = client.parser().request();
+
+	Logger::debug(request.method() + " " + request.target() + " from "
+		+ client.peer());
+	client.setKeepAlive(request.keepAlive());
+	client.output().append(placeholderResponse(request.keepAlive()));
 	client.setState(Client::WRITING, now);
+	_poll.setEvents(client.fd(), PollSet::WRITABLE);
+}
+
+void	Server::respondError(std::size_t slot, unsigned status,
+	std::size_t now)
+{
+	Client	&client = _clients[slot];
+
+	if (!client.isOpen())
+	{
+		return;
+	}
+	Logger::debug("sending " + Str::fromUnsigned(
+			static_cast<unsigned long>(status)) + " to " + client.peer());
+	client.output().append(errorResponse(status));
+	client.setKeepAlive(false);
+	// Errors close the connection: the parser state cannot be trusted.
+	client.setState(Client::CLOSING, now);
+	_poll.setEvents(client.fd(), PollSet::WRITABLE);
 }
 
 void	Server::closeClient(std::size_t slot)
@@ -312,12 +431,20 @@ void	Server::expireClients(std::size_t now)
 {
 	for (std::size_t slot = 0; slot < SERVER_MAX_CLIENTS; ++slot)
 	{
-		if (_clients[slot].isOpen() && _clients[slot].timedOut(now))
+		Client	&client = _clients[slot];
+
+		if (!client.isOpen() || !client.timedOut(now))
 		{
-			Logger::debug("closing timed out client "
-				+ _clients[slot].peer());
-			closeClient(slot);
+			continue;
 		}
+		Logger::debug("client timed out: " + client.peer());
+		if (client.state() == Client::READING_REQUEST
+			|| client.state() == Client::READING_BODY)
+		{
+			respondError(slot, HttpStatus::HTTP_REQUEST_TIMEOUT, now);
+			continue;
+		}
+		closeClient(slot);
 	}
 }
 

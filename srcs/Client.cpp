@@ -5,14 +5,15 @@
 # include <unistd.h>
 
 const std::size_t	Client::HEAD_TIMEOUT_MS = 10000;
+const std::size_t	Client::BODY_TIMEOUT_MS = 30000;
 const std::size_t	Client::WRITE_TIMEOUT_MS = 10000;
 const std::size_t	Client::MAX_INPUT = 16UL * 1024UL * 1024UL;
 
 static const std::size_t	READ_CHUNK = 65536;
 
 Client::Client(void)
-	: _socket(), _input(), _output(), _state(CLOSED), _deadline(0),
-	_server(NULL), _peer()
+	: _socket(), _input(), _output(), _parser(), _state(CLOSED), _deadline(0),
+	_server(NULL), _peer(), _keepAlive(false)
 {
 }
 
@@ -35,10 +36,12 @@ void	Client::close(void)
 	_socket.close();
 	_input.clear();
 	_output.clear();
+	_parser.reset();
 	_state = CLOSED;
 	_deadline = 0;
 	_server = NULL;
 	_peer.clear();
+	_keepAlive = false;
 }
 
 bool	Client::isOpen(void) const
@@ -101,6 +104,21 @@ Buffer	&Client::output(void)
 	return (_output);
 }
 
+RequestParser	&Client::parser(void)
+{
+	return (_parser);
+}
+
+bool	Client::keepAlive(void) const
+{
+	return (_keepAlive);
+}
+
+void	Client::setKeepAlive(bool keepAlive)
+{
+	_keepAlive = keepAlive;
+}
+
 Client::State	Client::state(void) const
 {
 	return (_state);
@@ -137,6 +155,10 @@ std::size_t	Client::timeoutFor(State state)
 	if (state == WRITING || state == CLOSING)
 	{
 		return (WRITE_TIMEOUT_MS);
+	}
+	if (state == READING_BODY)
+	{
+		return (BODY_TIMEOUT_MS);
 	}
 	if (state == READING_REQUEST)
 	{
