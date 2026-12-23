@@ -421,6 +421,17 @@ the "small live modification" exercise.
 
 Gate: `dev → main`, tag `v1.0-mandatory`, peer review with the two authors.
 
+Delivered: README with the exact italic first line (logins kept as
+`PLACEHOLDER1`/`PLACEHOLDER2`), Description, Instructions, Resources and the
+AI-usage note; `configs/eval/full.conf` (two sites, static, upload, DELETE,
+CGI, redirect, configured 404); `docs/telnet.md` with raw sessions;
+`tools/eval_selfcheck.py`, which reads the unit/integration/stress/siege/
+valgrind artefacts and reports **27/27 mandatory checks**. A config-only live
+drill swapped `error_page 404` and changed the served document without
+recompiling. The final `make check`, `make stress`, `make siege` and
+`make selfcheck` are green; peer review is the only item that needs the second
+login.
+
 ### Phase 10 — Bonus (12–18 h)
 
 1. Cookies + sessions: `Set-Cookie`/`Cookie`, in-memory store with TTL and

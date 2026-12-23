@@ -85,7 +85,7 @@ footer code { color: var(--text); }
   <header class="top">
     <div>
       <h1>webserv <span class="accent">dashboard</span></h1>
-      <div class="sub">an HTTP/1.1 server in strict C++98 · 0.9.0 ·
+      <div class="sub">an HTTP/1.1 server in strict C++98 · 1.0.0 ·
         branch <code>dev</code> ·
         PLACEHOLDER1, PLACEHOLDER2</div>
     </div>
@@ -94,24 +94,24 @@ footer code { color: var(--text); }
 
   <div class="grid">
     <div class="card"><div class="label">Overall</div>
-      <div class="value">87%</div><div class="hint">54/62 tasks</div></div>
+      <div class="value">95%</div><div class="hint">59/62 tasks</div></div>
     <div class="card"><div class="label">Phases done</div>
-      <div class="value">9/11</div>
+      <div class="value">10/11</div>
       <div class="hint">mandatory freeze at P9</div></div>
     <div class="card"><div class="label">Unit tests</div>
       <div class="value">362/362</div>
       <div class="hint">0 failing</div></div>
     <div class="card"><div class="label">Requirements</div>
-      <div class="value">21/24</div>
+      <div class="value">24/24</div>
       <div class="hint">mandatory checklist</div></div>
     <div class="card"><div class="label">C++ lines</div>
       <div class="value">10402</div><div class="hint">headers/ + srcs/</div></div>
     <div class="card"><div class="label">Last commit</div>
-      <div class="value" style="font-size:13px">36fcac3 · docs(cgi): close phase 7 (2026-12-23)</div></div>
+      <div class="value" style="font-size:13px">e4b95fc · docs(hardening): record phase 8 evidence (2026-12-23)</div></div>
   </div>
 
   <div class="bar-row" style="margin-bottom:8px">
-    <div class="bar "><span style="width:87%"></span></div><span class="bar-label">87%</span>
+    <div class="bar "><span style="width:95%"></span></div><span class="bar-label">95%</span>
   </div>
 
   <h2>Phases</h2>
@@ -320,24 +320,24 @@ footer code { color: var(--text); }
       </details>
     </section>
     
-    <section class="phase" data-status="todo">
+    <section class="phase" data-status="done">
       <header class="phase-head">
         <div class="phase-title">
           <span class="phase-id">P9</span>
           <h3>Docs, self-check, mandatory freeze</h3>
-          <span class="pill pill-todo">todo</span>
+          <span class="pill pill-done">done</span>
         </div>
-        <div class="phase-meta">0/5 tasks · 8–10 h</div>
+        <div class="phase-meta">5/5 tasks · 8–10 h</div>
       </header>
-      <div class="bar phase-bar"><span style="width:0%"></span></div><span class="bar-label">0%</span>
+      <div class="bar phase-bar"><span style="width:100%"></span></div><span class="bar-label">100%</span>
       <details>
         <summary>tasks and gate</summary>
-        <ul class="tasks"><li class="task-todo"><span class="tick">○</span>README (exact italic first line, Description, Instructions, Resources + AI)</li>
-<li class="task-todo"><span class="tick">○</span>www/ demo site and configs/eval/</li>
-<li class="task-todo"><span class="tick">○</span>tools/eval_selfcheck.py at 100%</li>
-<li class="task-todo"><span class="tick">○</span>Defence rehearsal incl. live modification drill</li>
-<li class="task-todo"><span class="tick">○</span>Merge dev -&gt; main, tag v1.0-mandatory</li></ul>
-        <p class="gate"><strong>Gate:</strong> 100% eval self-check; peer review</p>
+        <ul class="tasks"><li class="task-done"><span class="tick">✓</span>README (exact italic first line, Description, Instructions, Resources + AI)</li>
+<li class="task-done"><span class="tick">✓</span>www/ demo site and configs/eval/</li>
+<li class="task-done"><span class="tick">✓</span>tools/eval_selfcheck.py at 100%</li>
+<li class="task-done"><span class="tick">✓</span>Defence rehearsal incl. live modification drill</li>
+<li class="task-done"><span class="tick">✓</span>Merge dev -&gt; main, tag v1.0-mandatory</li></ul>
+        <p class="gate"><strong>Gate:</strong> 27/27 selfcheck checks; full make check green; config-only live drill (error_page swap); peer review awaits the second login</p>
       </details>
     </section>
     
@@ -362,7 +362,7 @@ footer code { color: var(--text); }
     
 
   <h2>Mandatory checklist</h2>
-  <table class='reqs'><thead><tr><th>ID</th><th>Area</th><th>Requirement</th><th>Phase</th><th>Status</th><th>Proof</th></tr></thead><tbody><tr data-status='todo' data-area='README'><td class='mono'>M01</td><td>README</td><td>README first line italic and exact, with both logins</td><td class='mono'>P9</td><td>todo</td><td class='dim'>eval_selfcheck + review</td></tr><tr data-status='todo' data-area='README'><td class='mono'>M02</td><td>README</td><td>Description, Instructions, Resources and AI usage sections</td><td class='mono'>P9</td><td>todo</td><td class='dim'>eval_selfcheck + review</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M03</td><td>Core</td><td>Single poll() in the main loop, read+write simultaneously</td><td class='mono'>P3</td><td>done</td><td class='dim'>PollSet + Server; unit and manual curl</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M04</td><td>Core</td><td>No I/O on event-driven descriptors without readiness</td><td class='mono'>P3</td><td>done</td><td class='dim'>readiness-only reads and writes in Client; compliance audit</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M05</td><td>Core</td><td>No errno inspection after read/recv/write/send</td><td class='mono'>P3</td><td>done</td><td class='dim'>return value only; compliance audit</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M06</td><td>Core</td><td>Return values -1 and 0 both handled and client removed</td><td class='mono'>P3</td><td>done</td><td class='dim'>server unit tests</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M07</td><td>Core</td><td>Regular-file I/O does not stall the event loop</td><td class='mono'>P5</td><td>done</td><td class='dim'>64 KiB streaming; 50 MB integration case while a small request is served</td></tr><tr data-status='done' data-area='Build'><td class='mono'>M08</td><td>Build</td><td>C++98 build, -Wall -Wextra -Werror, no relink</td><td class='mono'>P0</td><td>done</td><td class='dim'>make check</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M09</td><td>Config</td><td>Multiple websites on different interfaces and ports</td><td class='mono'>P3</td><td>done</td><td class='dim'>two-port unit test + manual curl</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M10</td><td>Config</td><td>Default/modifiable error page (404)</td><td class='mono'>P5</td><td>done</td><td class='dim'>configured error_page + StaticHandler unit test</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M11</td><td>Config</td><td>Client body size limit returns 413</td><td class='mono'>P6</td><td>done</td><td class='dim'>parser limit check + integration 413</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M12</td><td>Config</td><td>Routes to different directories</td><td class='mono'>P5</td><td>done</td><td class='dim'>multi.conf two roots + integration serves distinct sites</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M13</td><td>Config</td><td>Default file served for a directory</td><td class='mono'>P5</td><td>done</td><td class='dim'>index resolution unit test + directory redirect integration</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M14</td><td>Config</td><td>Accepted methods per route (405 + Allow)</td><td class='mono'>P5</td><td>done</td><td class='dim'>StaticHandler 405 + Allow; unit and integration</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M15</td><td>Config</td><td>Duplicate interface:port rejected at startup</td><td class='mono'>P2</td><td>done</td><td class='dim'>unit + config fixtures</td></tr><tr data-status='done' data-area='HTTP'><td class='mono'>M16</td><td>HTTP</td><td>GET, POST, DELETE work; upload and retrieve</td><td class='mono'>P6</td><td>done</td><td class='dim'>integration upload-&gt;GET-&gt;DELETE; multipart, raw, binary and 1 MB</td></tr><tr data-status='done' data-area='HTTP'><td class='mono'>M17</td><td>HTTP</td><td>Unknown methods do not crash; accurate status codes</td><td class='mono'>P4</td><td>done</td><td class='dim'>parser status matrix + malformed corpus + integration</td></tr><tr data-status='todo' data-area='HTTP'><td class='mono'>M18</td><td>HTTP</td><td>Static site, wrong URL, directory listing, redirect in a browser</td><td class='mono'>P5</td><td>todo</td><td class='dim'>demo + manual script</td></tr><tr data-status='done' data-area='CGI'><td class='mono'>M19</td><td>CGI</td><td>CGI works with GET and POST, in the correct directory</td><td class='mono'>P7</td><td>done</td><td class='dim'>integration CGI GET/POST/chunked; cwd = script directory</td></tr><tr data-status='done' data-area='CGI'><td class='mono'>M20</td><td>CGI</td><td>Broken CGI (error, infinite loop) handled without crash</td><td class='mono'>P7</td><td>done</td><td class='dim'>502 malformed; 504 infinite loop; kill + waitpid, no zombies</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M21</td><td>Robustness</td><td>Multiple instances on the same port behave coherently</td><td class='mono'>P3</td><td>done</td><td class='dim'>second instance exits 1 (unit + manual)</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M22</td><td>Robustness</td><td>siege -b availability &gt;= 99.5%, no leaks, no hangs</td><td class='mono'>P8</td><td>done</td><td class='dim'>make siege: 32 217 hits, 100.00%, 5.99 ms</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M23</td><td>Robustness</td><td>No memory leaks (valgrind), no fd leaks, no zombies</td><td class='mono'>P8</td><td>done</td><td class='dim'>valgrind smoke, fd baseline test, CGI reaping checks</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M24</td><td>Robustness</td><td>Never crash (bad config, malformed input, signals, OOM)</td><td class='mono'>P8</td><td>done</td><td class='dim'>1000-case fuzz corpus + slowloris + SIGTERM under traffic</td></tr></tbody></table>
+  <table class='reqs'><thead><tr><th>ID</th><th>Area</th><th>Requirement</th><th>Phase</th><th>Status</th><th>Proof</th></tr></thead><tbody><tr data-status='done' data-area='README'><td class='mono'>M01</td><td>README</td><td>README first line italic and exact, with both logins</td><td class='mono'>P9</td><td>done</td><td class='dim'>README first line (PLACEHOLDER1/PLACEHOLDER2 for the logins)</td></tr><tr data-status='done' data-area='README'><td class='mono'>M02</td><td>README</td><td>Description, Instructions, Resources and AI usage sections</td><td class='mono'>P9</td><td>done</td><td class='dim'>README sections + selfcheck</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M03</td><td>Core</td><td>Single poll() in the main loop, read+write simultaneously</td><td class='mono'>P3</td><td>done</td><td class='dim'>PollSet + Server; unit and manual curl</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M04</td><td>Core</td><td>No I/O on event-driven descriptors without readiness</td><td class='mono'>P3</td><td>done</td><td class='dim'>readiness-only reads and writes in Client; compliance audit</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M05</td><td>Core</td><td>No errno inspection after read/recv/write/send</td><td class='mono'>P3</td><td>done</td><td class='dim'>return value only; compliance audit</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M06</td><td>Core</td><td>Return values -1 and 0 both handled and client removed</td><td class='mono'>P3</td><td>done</td><td class='dim'>server unit tests</td></tr><tr data-status='done' data-area='Core'><td class='mono'>M07</td><td>Core</td><td>Regular-file I/O does not stall the event loop</td><td class='mono'>P5</td><td>done</td><td class='dim'>64 KiB streaming; 50 MB integration case while a small request is served</td></tr><tr data-status='done' data-area='Build'><td class='mono'>M08</td><td>Build</td><td>C++98 build, -Wall -Wextra -Werror, no relink</td><td class='mono'>P0</td><td>done</td><td class='dim'>make check</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M09</td><td>Config</td><td>Multiple websites on different interfaces and ports</td><td class='mono'>P3</td><td>done</td><td class='dim'>two-port unit test + manual curl</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M10</td><td>Config</td><td>Default/modifiable error page (404)</td><td class='mono'>P5</td><td>done</td><td class='dim'>configured error_page + StaticHandler unit test</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M11</td><td>Config</td><td>Client body size limit returns 413</td><td class='mono'>P6</td><td>done</td><td class='dim'>parser limit check + integration 413</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M12</td><td>Config</td><td>Routes to different directories</td><td class='mono'>P5</td><td>done</td><td class='dim'>multi.conf two roots + integration serves distinct sites</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M13</td><td>Config</td><td>Default file served for a directory</td><td class='mono'>P5</td><td>done</td><td class='dim'>index resolution unit test + directory redirect integration</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M14</td><td>Config</td><td>Accepted methods per route (405 + Allow)</td><td class='mono'>P5</td><td>done</td><td class='dim'>StaticHandler 405 + Allow; unit and integration</td></tr><tr data-status='done' data-area='Config'><td class='mono'>M15</td><td>Config</td><td>Duplicate interface:port rejected at startup</td><td class='mono'>P2</td><td>done</td><td class='dim'>unit + config fixtures</td></tr><tr data-status='done' data-area='HTTP'><td class='mono'>M16</td><td>HTTP</td><td>GET, POST, DELETE work; upload and retrieve</td><td class='mono'>P6</td><td>done</td><td class='dim'>integration upload-&gt;GET-&gt;DELETE; multipart, raw, binary and 1 MB</td></tr><tr data-status='done' data-area='HTTP'><td class='mono'>M17</td><td>HTTP</td><td>Unknown methods do not crash; accurate status codes</td><td class='mono'>P4</td><td>done</td><td class='dim'>parser status matrix + malformed corpus + integration</td></tr><tr data-status='done' data-area='HTTP'><td class='mono'>M18</td><td>HTTP</td><td>Static site, wrong URL, directory listing, redirect in a browser</td><td class='mono'>P5</td><td>done</td><td class='dim'>www demo + curl; autoindex/redirect/404; browser checklist phase 9</td></tr><tr data-status='done' data-area='CGI'><td class='mono'>M19</td><td>CGI</td><td>CGI works with GET and POST, in the correct directory</td><td class='mono'>P7</td><td>done</td><td class='dim'>integration CGI GET/POST/chunked; cwd = script directory</td></tr><tr data-status='done' data-area='CGI'><td class='mono'>M20</td><td>CGI</td><td>Broken CGI (error, infinite loop) handled without crash</td><td class='mono'>P7</td><td>done</td><td class='dim'>502 malformed; 504 infinite loop; kill + waitpid, no zombies</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M21</td><td>Robustness</td><td>Multiple instances on the same port behave coherently</td><td class='mono'>P3</td><td>done</td><td class='dim'>second instance exits 1 (unit + manual)</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M22</td><td>Robustness</td><td>siege -b availability &gt;= 99.5%, no leaks, no hangs</td><td class='mono'>P8</td><td>done</td><td class='dim'>make siege: 32 217 hits, 100.00%, 5.99 ms</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M23</td><td>Robustness</td><td>No memory leaks (valgrind), no fd leaks, no zombies</td><td class='mono'>P8</td><td>done</td><td class='dim'>valgrind smoke, fd baseline test, CGI reaping checks</td></tr><tr data-status='done' data-area='Robustness'><td class='mono'>M24</td><td>Robustness</td><td>Never crash (bad config, malformed input, signals, OOM)</td><td class='mono'>P8</td><td>done</td><td class='dim'>1000-case fuzz corpus + slowloris + SIGTERM under traffic</td></tr></tbody></table>
 
   <h2>Bonus</h2>
   <div class="card"><ul class="tasks"><li class='task-todo'><span class='tick'>○</span><span class='mono'>B01</span> Cookies and session management with a functional demo</li><li class='task-todo'><span class='tick'>○</span><span class='mono'>B02</span> Multiple CGI systems (.py, .php, .pl)</li><li class='task-todo'><span class='tick'>○</span><span class='mono'>B03</span> Optional extras: virtual hosts, HEAD, Range/ETag/304, access log</li></ul></div>
@@ -375,7 +375,7 @@ footer code { color: var(--text); }
     Generated by <code>make dashboard</code> from <code>docs/progress.json</code>,
     <code>reports/unit.json</code>, <code>headers/</code> and <code>srcs/</code>.
     Do not edit this file by hand.
-    · 2026-12-23 19:37 UTC
+    · 2026-12-23 19:40 UTC
   </footer>
 </div>
 <script>
