@@ -105,6 +105,7 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-18 | Requests are parsed incrementally into an immutable `Request` under RFC 9112 framing: strict CRLF, no obs-fold, `Content-Length` XOR `Transfer-Encoding: chunked`, authority from absolute-form targets, and the body limit taken from the matched location before any body byte is buffered. Protocol errors throw `HttpError` with the status to send (400/408/413/414/431/501/505) and the connection closes after the error response | The parser is pure (no I/O), so it is exhaustively unit-testable; nothing is buffered before its size is authorised; rejecting ambiguous framing closes the request-smuggling class of bugs instead of guessing. |
 | D-19 | Static files must be regular files opened under the matched root, with symlinks refused (403, `O_NOFOLLOW`); directories redirect to a trailing slash, serve the first configured index, list when `autoindex on`, or return 403; error pages are resolved against the server root | One auditable rule closes both traversal and symlink escapes; `alias` needs path rewriting that the nginx subset does not require, so roots stay prefix-based. |
 | D-20 | Only the request-header deadline is absolute (slowloris defence); body and write deadlines restart on every byte of progress | A slow but steady client is legitimate; a stalled one must still be reaped. The 50 MB integration case depends on this. |
+| D-21 | POST stores bodies under `upload_store` when configured, otherwise at the request path under the location root; it accepts raw bodies and multipart file parts, sanitises every filename to a single segment, and never overwrites (`O_EXCL`, 409). DELETE removes only regular files addressed by the root and refuses symlinks and directories (403/404/409). `upload_store` paths are relative to the server's working directory | POST-then-GET works on a plain tree, browser forms work unchanged, and the "delete anything under the root" interpretation stays auditable with one `lstat` + `std::remove`. Overwriting would make concurrent uploads and the demo site unsafe. |
 
 ---
 
@@ -117,7 +118,8 @@ headers/ + srcs/               one class per file, no namespaces
   File, Directory              regular files and directory streams (RAII)
   Config, Parser, Server, Location
   Request, RequestParser, Headers, Response, StaticHandler
-  Upload, Delete, CgiHandler   phase 6-7 handlers
+  Multipart, UploadHandler      POST bodies and DELETE
+  CgiHandler                    phase 7
   Uri, Query, PathResolver, HttpStatus, Mime, HttpDate, Html
   Buffer, Str, PercentCodec, Error, SystemError, UriError
 tests/     unit (C++98) · integration (Python3) · stress/fuzz (Python3)
@@ -359,6 +361,15 @@ files.
 
 Gate: 0 B/1 B/1 MB/binary uploads, concurrency, malicious filename corpus,
 upload→GET round trip.
+
+Delivered: `Multipart` (boundary parsing, file parts only, bounded header and
+part counts), `UploadHandler` (upload_store or root-relative targets, safe
+basenames, `O_EXCL` no-overwrite, DELETE of regular files only) and the HTTP
+mapping in `StaticHandler` (201 Created with the stored names, 204 No Content,
+400/403/404/409). The demo form at `www/upload.html` posts to `/upload/` and
+files are retrieved from `/uploads/`. 353 unit tests and 23 integration cases
+cover 0 B, 1 B, 1 MB, binary, traversal, conflict and concurrent uploads plus
+the upload→GET→DELETE round trip.
 
 ### Phase 7 — CGI (16–22 h)
 
