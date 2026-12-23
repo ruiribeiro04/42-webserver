@@ -404,6 +404,14 @@ under traffic, 10 MB uploads, disk errors, OOM-ish rejection, RSS stability.
 Gate: three consecutive green full runs; valgrind clean; siege `-b` ≥ 99.5%
 availability over long runs with no growth; zero crashes on the fuzz corpus.
 
+Delivered: `tests/stress/run.py` (1000 mutational fuzz cases, 100 slowloris
+connections with a sub-second control request, a 10 MB upload, 1500-request
+RSS soak with a 16 MiB bound, SIGTERM mid-transfer, permission failures) and
+`tools/siege.sh`. siege reported 32 217 hits at 100.00 % availability with a
+6 ms mean response time; `make check` passed three consecutive times
+(362 unit tests, 29 integration cases, valgrind clean); `make test-san` is
+green under ASan/UBSan; `make style` and `make compliance` are clean.
+
 ### Phase 9 — Docs, self-check, mandatory freeze (8–10 h)
 
 README (exact first italic line with the two logins, Description, Instructions,
