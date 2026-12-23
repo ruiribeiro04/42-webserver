@@ -6,8 +6,8 @@ decisions that a reviewer (or the evaluator) will ask about.
 ## External functions
 
 The subject whitelists system interfaces. Our design keeps them in a small set
-of classes (`Socket`, `PollSet`, `Listener`, `CgiHandler`, and the signal setup),
-so the audit stays short and reviewable.
+of classes (`Socket`, `Listener`, `PollSet`, `Signals`, `Clock`,
+`CgiHandler`), so the audit stays short and reviewable.
 
 | Function | Status | Where / why |
 |---|---|---|
@@ -15,7 +15,8 @@ so the audit stays short and reviewable.
 | `poll`, `fcntl` (`F_SETFL`, `O_NONBLOCK`, `FD_CLOEXEC`) | allowed | `PollSet`, `Socket` |
 | `read`, `write`, `send`, `recv`, `shutdown`, `close` | allowed | `Socket`, `PollSet`, CGI pipes |
 | `fork`, `execve`, `pipe`, `dup`, `dup2`, `waitpid`, `kill`, `chdir` | allowed | `CgiHandler` |
-| `signal`, `sig_atomic_t` | allowed | signal setup in `main`/`Webserver` |
+| `signal`, `sig_atomic_t` | allowed | `Signals` (self-pipe wakeup) |
+| `clock_gettime` (`CLOCK_MONOTONIC`) | allowed | `Clock`, for deadlines |
 | `open`, `read`, `write`, `stat`, `access`, `opendir`, `readdir`, `closedir` | allowed | static files |
 | `strerror`, `gai_strerror`, `errno` | allowed | error messages (not I/O control flow) |
 | `sigaction`, `accept4`, `sendfile`, `mkstemp`, `SO_REUSEPORT` | **not used** | not whitelisted |
@@ -29,12 +30,14 @@ The evaluation sheet says `errno` may be logged but never used to drive control
 flow after I/O. We go further: in the I/O paths there is no `errno` at all.
 
 - `poll()` tells us a descriptor is ready.
-- We attempt **one** `read`/`send` per event.
-- `> 0` progress, `0` = peer closed, `< 0` = drop the connection.
+- `Client` reads once per event: `> 0` progress, `0` = peer closed,
+  `< 0` = drop the connection.
+- `Client` writes once per writable event; the queue drains across iterations,
+  so a slow reader never blocks the loop.
 
 `errno` is only read for calls that are not readiness-driven I/O: `bind`,
 `socket`, `poll` (`EINTR`), `waitpid`, `fork`, `execve` (child side, where we
-exit with a status).
+exit with a status) and `pipe`/`signal` setup.
 
 ## Descriptors that must go through poll()
 
@@ -55,6 +58,21 @@ system-call wrapper), capped at 1 MiB, and fully lexed, parsed and validated
 before the event loop starts. A malformed file exits with status 1 and a
 `file:line:column: reason` message; no partial configuration ever reaches the
 server. The accepted subset is documented in `docs/config-grammar.md`.
+
+## Event loop
+
+One `poll()` drives listeners, clients and the signal self-pipe; sockets are
+non-blocking and `accept()` is re-armed until `EAGAIN`. Capacities are fixed
+(`SERVER_MAX_LISTENERS`, `SERVER_MAX_CLIENTS`) and clients are reused slots, so
+the loop performs no per-connection heap allocation and never calls
+`new`/`delete`. A listener that cannot bind (taken port, unavailable address)
+aborts startup with status 1; fd exhaustion is logged and the loop keeps
+serving existing clients.
+
+`SIGPIPE` is ignored and `SIGINT`/`SIGTERM` set `g_shutdown` and write one byte
+to a self-pipe, so shutdown is immediate even inside a blocking `poll()`.
+Every connection carries a monotonic deadline; idle clients are closed when it
+expires. Body and keep-alive deadlines arrive with the HTTP parser in phase 4.
 
 ## Build
 

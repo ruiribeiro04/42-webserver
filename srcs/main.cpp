@@ -5,8 +5,6 @@
 
 static const char *const	DEFAULT_CONFIG_PATH = "configs/default.conf";
 
-volatile sig_atomic_t	g_shutdown = 0;
-
 int	main(int argc, char **argv)
 {
 	const char	*path = DEFAULT_CONFIG_PATH;
@@ -24,7 +22,11 @@ int	main(int argc, char **argv)
 	{
 		const Config	config = Config::loadFromFile(path);
 
-		(void)config;
+		Logger::setLevel(Logger::INFO);
+		Server	server(config);
+
+		server.open();
+		server.run();
 	}
 	catch (const std::exception &error)
 	{

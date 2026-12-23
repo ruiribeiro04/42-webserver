@@ -108,13 +108,14 @@ echo "style: production hygiene"
 
 PRODUCTION=()
 while IFS= read -r file; do
-	if [ "$file" != "srcs/main.cpp" ]; then
+	if [ "$file" != "srcs/main.cpp" ] && [ "$file" != "srcs/Logger.cpp" ]; then
 		PRODUCTION+=("$file")
 	fi
 done < <(find srcs -type f -name '*.cpp' | sort)
 
-# main.cpp is the only place allowed to report a startup error on stderr: it
-# is user-facing output, not debug logging (the server gets a Logger later).
+# main.cpp and Logger.cpp are the only places allowed to write to stderr: the
+# first reports a startup failure, the second is the server's single logging
+# sink. Neither is debug output.
 check_absent '\b(std::cout|std::cerr|std::clog|printf|puts)\b' \
 	"no debug output in production code" "${PRODUCTION[@]}"
 check_absent '\b(new|delete)\b' "no raw new/delete in production code" srcs

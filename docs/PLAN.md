@@ -101,6 +101,7 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-14 | `-Wconversion -Wsign-conversion -Wold-style-cast` and the rest of the strict warning set, with `-Werror` | Forces explicit, reviewable conversions and removes C-style casts; see `docs/style.md`. |
 | D-15 | Zero project namespaces, no `using namespace`/`using`/`friend`, `#ifndef` guards instead of `#pragma once`, Allman braces, tabs, 80 columns, `headers/` + `srcs/` | Matches the 42 house style and the reference repositories; enforced by `make style` (`tools/style_check.sh`). |
 | D-16 | Configuration is lexed, parsed and validated into immutable `Config`/`ServerConfig`/`Location` objects; flat inheritance (locations inherit the server, never another location); duplicate exact `host:port` is fatal; `cgi_ext` declares extensions and `cgi_path` maps an extension or sets a default interpreter; config files are capped at 1 MiB | No partially valid state reaches the server; every rejection carries `file:line:col`; the model is cheap to copy and safe to share with the event loop. |
+| D-17 | Fixed listener/client capacities with slot reuse (`SERVER_MAX_LISTENERS`, `SERVER_MAX_CLIENTS`), `signal()` plus a self-pipe for `SIGINT`/`SIGTERM`, and a monotonic millisecond clock passed explicitly into the state machines | Strict C++98 has no move semantics, so owning non-copyable sockets cannot live in standard containers without heap ownership; slots keep the loop allocation-free, the self-pipe makes shutdown immediate and the explicit clock makes deadline tests deterministic. `sigaction` is not in the subject's allowed function list; `signal` is. |
 
 ---
 
@@ -136,8 +137,8 @@ Every state has a deadline. No state may wait without a timeout.
 
 ### Layering rules
 
-1. `Socket`, `PollSet`, and the signal setup are the only code with raw fds,
-   `struct sockaddr`, and `pollfd`.
+1. `Socket`, `Listener`, `PollSet`, `Signals` and `Clock` are the only code
+   with raw fds, `struct sockaddr`, `pollfd` or `clock_gettime`.
 2. Nothing above them may call `read`/`write` directly.
 3. Handlers receive a resolved `Request` + `Location` and return a `Response`
    (or start an async CGI job); they never touch sockets.
@@ -295,10 +296,16 @@ Gate: unit suite + valid/invalid fixtures; adversarial configs never crash;
 
 ### Phase 3 — Event loop & lifecycle (12–16 h)
 
-`poll()` loop with read+write masks, listeners via `getaddrinfo`
-(`SO_REUSEADDR`, non-blocking), accept on readiness, connection state machine,
-deadlines (idle/header/body/keep-alive), graceful signals, `SIGPIPE` ignored,
-fd-exhaustion handling, logging, second-instance-on-taken-port behaviour.
+One `poll()` loop with read+write masks, listeners via `getaddrinfo`
+(`SO_REUSEADDR`, non-blocking, `accept` re-armed until `EAGAIN`), a slot-based
+`Client` state machine with owned input/output buffers, header and write
+deadlines on a monotonic clock, `SIGPIPE` ignored, `SIGINT`/`SIGTERM` handled
+through `signal()` and a self-pipe, fd-exhaustion handling, `Logger`, and the
+second-instance-on-a-taken-port failure path.
+
+Body and keep-alive deadlines, request parsing and the real response arrive in
+phases 4–5; for now any complete request head gets the documented placeholder
+`200 OK` so the loop can be exercised end to end.
 
 Gate: 100 concurrent idle connections; shutdown without fd leaks; `curl -v`
 gets a 200 placeholder on two ports; second instance exits cleanly.

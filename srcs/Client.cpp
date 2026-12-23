@@ -1,0 +1,146 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "Client.hpp"
+
+# include <unistd.h>
+
+const std::size_t	Client::HEAD_TIMEOUT_MS = 10000;
+const std::size_t	Client::WRITE_TIMEOUT_MS = 10000;
+const std::size_t	Client::MAX_INPUT = 16UL * 1024UL * 1024UL;
+
+static const std::size_t	READ_CHUNK = 65536;
+
+Client::Client(void)
+	: _socket(), _input(), _output(), _state(CLOSED), _deadline(0),
+	_server(NULL), _peer()
+{
+}
+
+Client::~Client(void)
+{
+}
+
+void	Client::open(Socket &socket, const ServerConfig *server,
+	const std::string &peer, std::size_t now)
+{
+	close();
+	_socket.swap(socket);
+	_server = server;
+	_peer = peer;
+	setState(READING_REQUEST, now);
+}
+
+void	Client::close(void)
+{
+	_socket.close();
+	_input.clear();
+	_output.clear();
+	_state = CLOSED;
+	_deadline = 0;
+	_server = NULL;
+	_peer.clear();
+}
+
+bool	Client::isOpen(void) const
+{
+	return (_socket.valid());
+}
+
+int	Client::fd(void) const
+{
+	return (_socket.get());
+}
+
+bool	Client::readSocket(void)
+{
+	char	buffer[READ_CHUNK];
+
+	if (!_socket.valid())
+	{
+		return (false);
+	}
+	const ssize_t	count = ::read(_socket.get(), buffer, sizeof(buffer));
+
+	if (count <= 0)
+	{
+		return (false);
+	}
+	_input.append(buffer, static_cast<std::size_t>(count));
+	return (_input.size() <= MAX_INPUT);
+}
+
+std::size_t	Client::flush(void)
+{
+	if (!_socket.valid() || _output.empty())
+	{
+		return (0);
+	}
+	const ssize_t	count = ::write(_socket.get(), _output.data(),
+			_output.size());
+
+	if (count < 0)
+	{
+		_output.clear();
+		return (0);
+	}
+	if (count == 0)
+	{
+		return (0);
+	}
+	_output.consume(static_cast<std::size_t>(count));
+	return (static_cast<std::size_t>(count));
+}
+
+Buffer	&Client::input(void)
+{
+	return (_input);
+}
+
+Buffer	&Client::output(void)
+{
+	return (_output);
+}
+
+Client::State	Client::state(void) const
+{
+	return (_state);
+}
+
+void	Client::setState(State state, std::size_t now)
+{
+	_state = state;
+	_deadline = state == CLOSED ? 0 : now + timeoutFor(state);
+}
+
+std::size_t	Client::deadline(void) const
+{
+	return (_deadline);
+}
+
+bool	Client::timedOut(std::size_t now) const
+{
+	return (_state != CLOSED && now >= _deadline);
+}
+
+const ServerConfig	*Client::server(void) const
+{
+	return (_server);
+}
+
+const std::string	&Client::peer(void) const
+{
+	return (_peer);
+}
+
+std::size_t	Client::timeoutFor(State state)
+{
+	if (state == WRITING || state == CLOSING)
+	{
+		return (WRITE_TIMEOUT_MS);
+	}
+	if (state == READING_REQUEST)
+	{
+		return (HEAD_TIMEOUT_MS);
+	}
+	return (0);
+}

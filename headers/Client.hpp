@@ -1,0 +1,82 @@
+#ifndef WEBSERV_CLIENT_HPP
+# define WEBSERV_CLIENT_HPP
+
+# include <cstddef>
+# include <string>
+
+# include "Buffer.hpp"
+# include "Socket.hpp"
+
+class ServerConfig;
+
+// One accepted connection: it owns its socket and both buffers. The event
+// loop only asks it to read, write and report its deadline.
+//
+// A Client is a reusable slot. Server keeps a fixed array of them, so there is
+// no per-connection allocation for the object itself and close() returns the
+// slot to its pristine state. Buffers grow only as bytes arrive.
+class Client
+{
+public:
+	enum State
+	{
+		READING_REQUEST = 0,
+		WRITING,
+		CLOSING,
+		CLOSED
+	};
+
+	static const std::size_t	HEAD_TIMEOUT_MS;
+	static const std::size_t	WRITE_TIMEOUT_MS;
+	static const std::size_t	MAX_INPUT;
+
+	Client(void);
+	~Client(void);
+
+	// Takes ownership of `socket` (which is left invalid) and starts the
+	// header deadline. The configuration pointer may be NULL in tests.
+	void	open(Socket &socket, const ServerConfig *server,
+			const std::string &peer, std::size_t now);
+	void	close(void);
+
+	bool	isOpen(void) const;
+	int		fd(void) const;
+
+	// Reads once, only when poll() reported the socket readable. Returns false
+	// on EOF, on any read failure and when the input cap is reached; the caller
+	// closes the connection.
+	bool	readSocket(void);
+
+	// Writes once, only when poll() reported the socket writable. Returns the
+	// number of bytes sent; a fatal write error drops the queued output so the
+	// caller closes the connection.
+	std::size_t	flush(void);
+
+	Buffer	&input(void);
+	Buffer	&output(void);
+
+	State	state(void) const;
+	void	setState(State state, std::size_t now);
+
+	std::size_t	deadline(void) const;
+	bool	timedOut(std::size_t now) const;
+
+	const ServerConfig	*server(void) const;
+	const std::string	&peer(void) const;
+
+private:
+	Client(const Client &other);
+	Client &operator=(const Client &other);
+
+	static std::size_t	timeoutFor(State state);
+
+	Socket				_socket;
+	Buffer				_input;
+	Buffer				_output;
+	State				_state;
+	std::size_t			_deadline;
+	const ServerConfig	*_server;
+	std::string			_peer;
+};
+
+#endif
