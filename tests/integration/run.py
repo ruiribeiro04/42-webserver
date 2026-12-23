@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 BINARY = "webserv"
 TIMEOUT = 5.0
@@ -49,16 +50,27 @@ def config_text(first_port, second_port, root, second_root):
         "\tindex index.html;\n"
         "\tlocation /getonly { allow_methods GET; }\n"
         "\tlocation /listing { autoindex on; allow_methods GET HEAD; }\n"
+        "\tlocation /upload { allow_methods POST; upload_store %s/uploads; }\n"
+        "\tlocation /uploads { autoindex on; allow_methods GET HEAD POST "
+        "DELETE; }\n"
         "}\n"
         "server {\n"
         "\tlisten 127.0.0.1:%d;\n"
         "\troot %s;\n"
         "\tclient_max_body_size 4;\n"
-        "}\n" % (first_port, root, second_port, second_root)
+        "}\n" % (first_port, root, root, second_port, second_root)
     )
 
 
 BIG_FILE_SIZE = 50 * 1024 * 1024
+
+
+def multipart_body(boundary, filename, data):
+    return (b"--" + boundary.encode("ascii") + b"\r\n"
+            b"Content-Disposition: form-data; name=\"file\"; filename=\""
+            + filename.encode("ascii") + b"\"\r\n"
+            b"Content-Type: application/octet-stream\r\n\r\n"
+            + data + b"\r\n--" + boundary.encode("ascii") + b"--\r\n")
 
 
 def write_fixtures(document_root):
@@ -76,6 +88,7 @@ def write_fixtures(document_root):
     with open(os.path.join(document_root, "listing", "alpha.txt"), "w",
               encoding="ascii") as handle:
         handle.write("alpha\n")
+    os.mkdir(os.path.join(document_root, "uploads"))
     with open(os.path.join(document_root, "big.bin"), "wb") as handle:
         handle.truncate(BIG_FILE_SIZE)
 
@@ -184,6 +197,9 @@ class Suite:
         )
         deadline = time.time() + TIMEOUT
         while time.time() < deadline:
+            if self.process.poll() is not None:
+                raise Failure("server exited during startup; see %s"
+                              % os.path.join(self.directory, "server.log"))
             try:
                 probe = socket.create_connection(
                     ("127.0.0.1", self.first_port), 0.2
@@ -202,6 +218,11 @@ class Suite:
         self.process.wait(timeout=TIMEOUT)
 
     def exchange(self, port, request):
+        if isinstance(request, str):
+            request = request.encode("ascii")
+        return self.exchange_bytes(port, request)
+
+    def exchange_bytes(self, port, request):
         connection = Connection(port)
         try:
             connection.send(request)
@@ -273,19 +294,25 @@ class Suite:
     def test_chunked_request(self):
         raw = self.exchange(
             self.first_port,
-            "POST / HTTP/1.1\r\nHost: test\r\n"
+            "POST /upload/?filename=chunked.txt HTTP/1.1\r\nHost: test\r\n"
             "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
             "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
         )
-        # Chunked framing is accepted; POST itself arrives in phase 6.
-        expect(raw.startswith(b"HTTP/1.1 501 Not Implemented\r\n"),
-               "chunked request failed: %r" % raw[:60])
+        expect(raw.startswith(b"HTTP/1.1 201 Created\r\n"),
+               "chunked upload failed: %r" % raw[:60])
+        fetched = self.exchange(
+            self.first_port,
+            "GET /uploads/chunked.txt HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(fetched.endswith(b"hello world"),
+               "chunked payload was not de-framed")
 
     def test_expect_continue(self):
         connection = Connection(self.first_port)
         try:
             connection.send(
-                "POST / HTTP/1.1\r\nHost: test\r\n"
+                "POST /upload/?filename=continue.txt HTTP/1.1\r\nHost: test\r\n"
                 "Expect: 100-continue\r\nContent-Length: 4\r\n"
                 "Connection: close\r\n\r\n"
             )
@@ -293,7 +320,7 @@ class Suite:
             expect(interim[0] == 100, "expected 100, got %d" % interim[0])
             connection.send("data")
             final = connection.response()
-            expect(final[0] == 501, "final status was %d" % final[0])
+            expect(final[0] == 201, "final status was %d" % final[0])
         finally:
             connection.close()
 
@@ -403,6 +430,146 @@ class Suite:
         finally:
             big.close()
 
+    def test_multipart_upload_get_delete(self):
+        boundary = "----webservIT"
+        body = multipart_body(boundary, "report.txt", b"uploaded body")
+        request = (b"POST /upload HTTP/1.1\r\nHost: test\r\n"
+                   b"Content-Type: multipart/form-data; boundary="
+                   + boundary.encode("ascii") + b"\r\n"
+                   b"Content-Length: " + str(len(body)).encode("ascii")
+                   + b"\r\nConnection: close\r\n\r\n" + body)
+        raw = self.exchange_bytes(self.first_port, request)
+        expect(raw.startswith(b"HTTP/1.1 201 Created\r\n"),
+               "multipart upload failed: %r" % raw[:60])
+        expect(b"report.txt" in raw, "stored name missing from the body")
+
+        fetched = self.exchange(
+            self.first_port,
+            "GET /uploads/report.txt HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(fetched.startswith(b"HTTP/1.1 200 OK\r\n"),
+               "uploaded file is not retrievable")
+        expect(fetched.endswith(b"uploaded body"), "retrieved payload differs")
+
+        deleted = self.exchange(
+            self.first_port,
+            "DELETE /uploads/report.txt HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(deleted.startswith(b"HTTP/1.1 204 No Content\r\n"),
+               "DELETE failed: %r" % deleted[:60])
+        missing = self.exchange(
+            self.first_port,
+            "GET /uploads/report.txt HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(missing.startswith(b"HTTP/1.1 404 Not Found\r\n"),
+               "deleted file is still served")
+
+    def test_upload_sizes_and_binary_payloads(self):
+        payloads = {
+            "zero": b"",
+            "one": b"a",
+            "binary": bytes(range(256)) * 4,
+            "mega": b"x" * (1024 * 1024),
+        }
+        for name, data in payloads.items():
+            request = (b"POST /uploads/" + name.encode("ascii")
+                       + b" HTTP/1.1\r\nHost: test\r\n"
+                       b"Content-Type: application/octet-stream\r\n"
+                       b"Content-Length: " + str(len(data)).encode("ascii")
+                       + b"\r\nConnection: close\r\n\r\n" + data)
+            raw = self.exchange_bytes(self.first_port, request)
+            expect(raw.startswith(b"HTTP/1.1 201 Created\r\n"),
+                   "upload %s failed: %r" % (name, raw[:60]))
+        got = self.exchange(
+            self.first_port,
+            "GET /uploads/binary HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(got.endswith(payloads["binary"]), "binary payload changed")
+        mega = self.exchange(
+            self.first_port,
+            "GET /uploads/mega HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(b"\r\nContent-Length: 1048576\r\n" in mega,
+               "1 MB upload has the wrong length")
+
+    def test_upload_filename_traversal_is_neutralised(self):
+        boundary = "----webservIT"
+        body = multipart_body(boundary, "../../escape.txt", b"escaped")
+        request = (b"POST /upload HTTP/1.1\r\nHost: test\r\n"
+                   b"Content-Type: multipart/form-data; boundary="
+                   + boundary.encode("ascii") + b"\r\n"
+                   b"Content-Length: " + str(len(body)).encode("ascii")
+                   + b"\r\nConnection: close\r\n\r\n" + body)
+        raw = self.exchange_bytes(self.first_port, request)
+        expect(raw.startswith(b"HTTP/1.1 201 Created\r\n"),
+               "sanitised upload failed: %r" % raw[:60])
+        inside = os.path.join(self.document_root, "uploads", "escape.txt")
+        outside = os.path.join(self.document_root, "escape.txt")
+        expect(os.path.isfile(inside), "file was not stored in uploads/")
+        expect(not os.path.exists(outside), "file escaped the upload store")
+
+    def test_upload_conflict_and_concurrency(self):
+        first = self.exchange(
+            self.first_port,
+            "POST /uploads/dup HTTP/1.1\r\nHost: test\r\n"
+            "Content-Length: 3\r\nConnection: close\r\n\r\none",
+        )
+        expect(first.startswith(b"HTTP/1.1 201 Created\r\n"),
+               "first upload failed")
+        second = self.exchange(
+            self.first_port,
+            "POST /uploads/dup HTTP/1.1\r\nHost: test\r\n"
+            "Content-Length: 3\r\nConnection: close\r\n\r\ntwo",
+        )
+        expect(second.startswith(b"HTTP/1.1 409 Conflict\r\n"),
+               "second upload did not conflict: %r" % second[:60])
+
+        def upload(index):
+            request = ("POST /uploads/c%d HTTP/1.1\r\nHost: test\r\n"
+                       "Content-Length: 4\r\nConnection: close\r\n\r\nbody"
+                       % index)
+            return self.exchange(self.first_port, request).startswith(
+                b"HTTP/1.1 201 Created")
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(upload, range(10)))
+        expect(all(results), "concurrent uploads failed: %r" % results)
+
+    def test_delete_semantics(self):
+        missing = self.exchange(
+            self.first_port,
+            "DELETE /not-there HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(missing.startswith(b"HTTP/1.1 404 Not Found\r\n"),
+               "DELETE of a missing path was not 404")
+        directory = self.exchange(
+            self.first_port,
+            "DELETE /sub HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(directory.startswith(b"HTTP/1.1 409 Conflict\r\n"),
+               "DELETE of a directory was not 409")
+        removed = self.exchange(
+            self.first_port,
+            "DELETE /small.txt HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(removed.startswith(b"HTTP/1.1 204 No Content\r\n"),
+               "DELETE of a file failed: %r" % removed[:60])
+        gone = self.exchange(
+            self.first_port,
+            "GET /small.txt HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n",
+        )
+        expect(gone.startswith(b"HTTP/1.1 404 Not Found\r\n"),
+               "deleted file is still served")
+
     def test_second_instance_on_a_taken_port_exits_1(self):
         completed = subprocess.run(
             [self.binary, self.config],
@@ -460,6 +627,11 @@ CASES = [
     "test_autoindex_lists_the_directory",
     "test_method_not_allowed_has_allow",
     "test_large_file_does_not_starve_small_requests",
+    "test_multipart_upload_get_delete",
+    "test_upload_sizes_and_binary_payloads",
+    "test_upload_filename_traversal_is_neutralised",
+    "test_upload_conflict_and_concurrency",
+    "test_delete_semantics",
     "test_second_instance_on_a_taken_port_exits_1",
     "test_descriptors_return_to_baseline",
     "test_sigterm_exits_cleanly",

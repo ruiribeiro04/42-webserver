@@ -282,7 +282,7 @@ TEST(server, waits_for_the_whole_body_before_responding)
 	const std::string	response = readUntilEof(client.get());
 
 	CHECK_EQ(static_cast<std::size_t>(0),
-		response.find("HTTP/1.1 501 Not Implemented"));
+		response.find("HTTP/1.1 400 Bad Request"));
 	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
 }
 
@@ -328,7 +328,7 @@ TEST(server, expect_continue_gets_an_interim_response)
 	const std::string	final = readUntilEof(client.get());
 
 	CHECK_EQ(static_cast<std::size_t>(0),
-		final.find("HTTP/1.1 501 Not Implemented"));
+		final.find("HTTP/1.1 400 Bad Request"));
 	CHECK_EQ(static_cast<std::size_t>(0), server.clientCount());
 }
 

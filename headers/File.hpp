@@ -19,6 +19,7 @@ public:
 		MISSING,
 		DIRECTORY,
 		DENIED,
+		EXISTS,
 		FAILED
 	};
 
@@ -35,6 +36,18 @@ public:
 	// Reads up to capacity bytes. Returns 0 at end of file. Throws
 	// SystemError on a read error.
 	std::size_t	read(char *buffer, std::size_t capacity);
+
+	// Creates a new regular file without following symlinks; never
+	// overwrites an existing path (EXISTS). Missing parent -> MISSING.
+	OpenResult	create(const std::string &path);
+
+	// Writes the whole buffer, throwing SystemError on failure.
+	void		write(const char *data, std::size_t length);
+	void		write(const std::string &data);
+
+	// Deletes a regular file without following symlinks. Directories and
+	// symlinks are refused, so a route can never erase outside its root.
+	static bool	erase(const std::string &path);
 
 	void	swap(File &other);
 

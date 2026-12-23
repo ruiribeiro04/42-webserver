@@ -14,7 +14,7 @@
 NAME         := webserv
 CXX          ?= c++
 CXXFLAGS     ?=
-CPPFLAGS     := -Iheaders
+CPPFLAGS     := -Iheaders -D_POSIX_C_SOURCE=200809L
 DEPFLAGS     := -MMD -MP
 LDFLAGS      :=
 
@@ -65,7 +65,7 @@ test-fast: $(UNIT_BIN)
 	@mkdir -p $(REPORTS_DIR)
 	@./$(UNIT_BIN) --json $(REPORTS_DIR)/unit.json
 
-test: test-fast
+test: test-fast $(NAME)
 	@if [ -f tests/integration/run.py ]; then \
 		$(PYTHON) tests/integration/run.py --root $(CURDIR) --reports $(REPORTS_DIR); \
 	else \

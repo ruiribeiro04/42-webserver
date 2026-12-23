@@ -4,6 +4,7 @@
 #include "Error.hpp"
 
 # include <cerrno>
+# include <cstdio>
 
 # include <fcntl.h>
 # include <sys/stat.h>
@@ -120,4 +121,71 @@ void	File::swap(File &other)
 	_size = other._size;
 	other._fd = fd;
 	other._size = size;
+}
+
+File::OpenResult	File::create(const std::string &path)
+{
+	int	fd;
+
+	close();
+	fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NONBLOCK
+			| O_NOFOLLOW | O_CLOEXEC, 0644);
+	if (fd < 0)
+	{
+		if (errno == EEXIST)
+		{
+			return (EXISTS);
+		}
+		if (errno == ENOENT || errno == ENOTDIR)
+		{
+			return (MISSING);
+		}
+		if (errno == EACCES || errno == EPERM || errno == ELOOP
+			|| errno == EISDIR)
+		{
+			return (DENIED);
+		}
+		return (FAILED);
+	}
+	_fd = fd;
+	_size = 0;
+	return (OPENED);
+}
+
+void	File::write(const char *data, std::size_t length)
+{
+	std::size_t	written = 0;
+
+	if (_fd < 0)
+	{
+		throw SystemError("write", EBADF);
+	}
+	while (written < length)
+	{
+		const ssize_t	count = ::write(_fd, data + written,
+				length - written);
+
+		if (count <= 0)
+		{
+			throw SystemError("write", errno);
+		}
+		written += static_cast<std::size_t>(count);
+	}
+	_size += length;
+}
+
+void	File::write(const std::string &data)
+{
+	write(data.data(), data.size());
+}
+
+bool	File::erase(const std::string &path)
+{
+	struct stat	info;
+
+	if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+	{
+		return (false);
+	}
+	return (std::remove(path.c_str()) == 0);
 }

@@ -1,10 +1,35 @@
 #include "test_framework.hpp"
 #include "File.hpp"
+#include "support/TempDir.hpp"
 
 # include <cstddef>
 # include <string>
 
 static const char *const	FIXTURES = "tests/fixtures/static/";
+
+static std::string	readAll(const std::string &path)
+{
+	File	file;
+
+	if (file.openRead(path) != File::OPENED)
+	{
+		return ("");
+	}
+	char		buffer[256];
+	std::string	contents;
+
+	for (;;)
+	{
+		const std::size_t	count = file.read(buffer, sizeof(buffer));
+
+		if (count == 0)
+		{
+			break;
+		}
+		contents.append(buffer, count);
+	}
+	return (contents);
+}
 
 TEST(file, default_is_closed)
 {
@@ -105,4 +130,67 @@ TEST(file, reading_a_closed_file_returns_zero)
 	char	buffer[4];
 
 	CHECK_EQ(static_cast<std::size_t>(0), file.read(buffer, sizeof(buffer)));
+}
+
+TEST(file, creates_writes_and_reads_a_new_file)
+{
+	TempDir		directory;
+	const std::string	path = directory.child("new.txt");
+	File		file;
+
+	CHECK_EQ(File::OPENED, file.create(path));
+	CHECK(file.isOpen());
+	file.write("hello", 5);
+	CHECK_EQ(static_cast<std::size_t>(5), file.size());
+	file.close();
+	CHECK_EQ(std::string("hello"), readAll(path));
+}
+
+TEST(file, create_never_overwrites)
+{
+	TempDir		directory;
+	const std::string	path = directory.child("once.txt");
+	File		file;
+
+	CHECK_EQ(File::OPENED, file.create(path));
+	file.write("first");
+	file.close();
+	File	again;
+
+	CHECK_EQ(File::EXISTS, again.create(path));
+	CHECK_EQ(std::string("first"), readAll(path));
+}
+
+TEST(file, create_reports_a_missing_parent)
+{
+	TempDir		directory;
+	File		file;
+
+	CHECK_EQ(File::MISSING, file.create(directory.child("nope/file")));
+}
+
+TEST(file, create_reports_an_existing_directory)
+{
+	TempDir		directory;
+	File		file;
+
+	CHECK(directory.makeDirectory("sub"));
+	CHECK_EQ(File::EXISTS, file.create(directory.child("sub")));
+}
+
+TEST(file, erase_removes_only_regular_files)
+{
+	TempDir		directory;
+	const std::string	path = directory.child("gone.txt");
+	File		file;
+
+	CHECK_EQ(File::OPENED, file.create(path));
+	file.close();
+	CHECK(File::erase(path));
+	CHECK_EQ(File::MISSING, file.openRead(path));
+
+	CHECK(directory.makeDirectory("sub"));
+	CHECK(!File::erase(directory.child("sub")));
+	CHECK(!File::erase(directory.child("not-there")));
+	CHECK(!File::erase("/"));
 }

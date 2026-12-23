@@ -7,6 +7,7 @@
 #include "PathResolver.hpp"
 #include "PercentCodec.hpp"
 #include "Str.hpp"
+#include "UploadHandler.hpp"
 #include "Uri.hpp"
 #include "UriError.hpp"
 
@@ -68,11 +69,83 @@ StaticHandler::Outcome	StaticHandler::handle(const Request &request,
 	if (request.methodMask() != HttpMethod::GET
 		&& request.methodMask() != HttpMethod::HEAD)
 	{
-		// POST/DELETE arrive in phases 6; claiming 200 here would be a lie.
+		if (request.methodMask() == HttpMethod::POST)
+		{
+			return (post(request, server, location, response));
+		}
+		if (request.methodMask() == HttpMethod::DELETE)
+		{
+			return (remove(request, server, location, response));
+		}
 		error(server, location, HttpStatus::HTTP_NOT_IMPLEMENTED, response);
 		return (COMPLETE);
 	}
 	return (serve(request, server, location, response, file));
+}
+
+static unsigned	statusFor(UploadHandler::Outcome outcome)
+{
+	switch (outcome)
+	{
+	case UploadHandler::BAD_REQUEST:
+		return (HttpStatus::HTTP_BAD_REQUEST);
+	case UploadHandler::FORBIDDEN:
+		return (HttpStatus::HTTP_FORBIDDEN);
+	case UploadHandler::NOT_FOUND:
+		return (HttpStatus::HTTP_NOT_FOUND);
+	case UploadHandler::CONFLICT:
+		return (HttpStatus::HTTP_CONFLICT);
+	case UploadHandler::FAILED:
+		return (HttpStatus::HTTP_INTERNAL_SERVER_ERROR);
+	case UploadHandler::OK:
+		break;
+	}
+	return (HttpStatus::HTTP_INTERNAL_SERVER_ERROR);
+}
+
+StaticHandler::Outcome	StaticHandler::post(const Request &request,
+	const ServerConfig &server, const Location &location,
+	Response &response) const
+{
+	UploadHandler				handler;
+	std::vector<std::string>	saved;
+	const UploadHandler::Outcome	outcome = handler.store(request, location,
+			saved);
+
+	if (outcome != UploadHandler::OK)
+	{
+		error(server, location, statusFor(outcome), response);
+		return (COMPLETE);
+	}
+
+	std::string	body("stored:\n");
+
+	for (std::size_t index = 0; index < saved.size(); ++index)
+	{
+		body += "- ";
+		body += saved[index];
+		body += "\n";
+	}
+	response.setStatus(HttpStatus::HTTP_CREATED);
+	response.setHeader("Content-Type", "text/plain");
+	response.setBody(body);
+	return (COMPLETE);
+}
+
+StaticHandler::Outcome	StaticHandler::remove(const Request &request,
+	const ServerConfig &server, const Location &location,
+	Response &response) const
+{
+	UploadHandler				handler;
+	const UploadHandler::Outcome	outcome = handler.remove(request, location);
+
+	if (outcome != UploadHandler::OK)
+	{
+		error(server, location, statusFor(outcome), response);
+		return (COMPLETE);
+	}
+	response.setStatus(HttpStatus::HTTP_NO_CONTENT);
+	return (COMPLETE);
 }
 
 StaticHandler::Outcome	StaticHandler::redirect(const Location &location,
