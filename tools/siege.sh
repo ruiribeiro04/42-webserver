@@ -53,6 +53,8 @@ if [ "$STATUS" -ne 0 ]; then
 	cat "$OUTPUT"
 	exit 1
 fi
+mkdir -p reports
+cp "$OUTPUT" reports/siege.log
 
 AVAILABILITY="$(sed -n 's/^Availability:[[:space:]]*\([0-9.]*\).*/\1/p' "$OUTPUT" | tail -1)"
 if [ -z "$AVAILABILITY" ]; then

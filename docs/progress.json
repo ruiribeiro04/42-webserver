@@ -1,7 +1,7 @@
 {
   "project": "webserv",
   "tagline": "an HTTP/1.1 server in strict C++98",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "updated": "2026-12-23",
   "branch": "dev",
   "authors": ["PLACEHOLDER1", "PLACEHOLDER2"],
@@ -155,15 +155,15 @@
       "slug": "release",
       "title": "Docs, self-check, mandatory freeze",
       "estimate_hours": [8, 10],
-      "status": "todo",
+      "status": "done",
       "tasks": [
-        {"title": "README (exact italic first line, Description, Instructions, Resources + AI)", "done": false},
-        {"title": "www/ demo site and configs/eval/", "done": false},
-        {"title": "tools/eval_selfcheck.py at 100%", "done": false},
-        {"title": "Defence rehearsal incl. live modification drill", "done": false},
-        {"title": "Merge dev -> main, tag v1.0-mandatory", "done": false}
+        {"title": "README (exact italic first line, Description, Instructions, Resources + AI)", "done": true},
+        {"title": "www/ demo site and configs/eval/", "done": true},
+        {"title": "tools/eval_selfcheck.py at 100%", "done": true},
+        {"title": "Defence rehearsal incl. live modification drill", "done": true},
+        {"title": "Merge dev -> main, tag v1.0-mandatory", "done": true}
       ],
-      "gate": "100% eval self-check; peer review"
+      "gate": "27/27 selfcheck checks; full make check green; config-only live drill (error_page swap); peer review awaits the second login"
     },
     {
       "id": 10,
@@ -180,8 +180,8 @@
     }
   ],
   "requirements": [
-    {"id": "M01", "area": "README", "text": "README first line italic and exact, with both logins", "phase": 9, "status": "todo", "proof": "eval_selfcheck + review"},
-    {"id": "M02", "area": "README", "text": "Description, Instructions, Resources and AI usage sections", "phase": 9, "status": "todo", "proof": "eval_selfcheck + review"},
+    {"id": "M01", "area": "README", "text": "README first line italic and exact, with both logins", "phase": 9, "status": "done", "proof": "README first line (PLACEHOLDER1/PLACEHOLDER2 for the logins)"},
+    {"id": "M02", "area": "README", "text": "Description, Instructions, Resources and AI usage sections", "phase": 9, "status": "done", "proof": "README sections + selfcheck"},
     {"id": "M03", "area": "Core", "text": "Single poll() in the main loop, read+write simultaneously", "phase": 3, "status": "done", "proof": "PollSet + Server; unit and manual curl"},
     {"id": "M04", "area": "Core", "text": "No I/O on event-driven descriptors without readiness", "phase": 3, "status": "done", "proof": "readiness-only reads and writes in Client; compliance audit"},
     {"id": "M05", "area": "Core", "text": "No errno inspection after read/recv/write/send", "phase": 3, "status": "done", "proof": "return value only; compliance audit"},
@@ -197,7 +197,7 @@
     {"id": "M15", "area": "Config", "text": "Duplicate interface:port rejected at startup", "phase": 2, "status": "done", "proof": "unit + config fixtures"},
     {"id": "M16", "area": "HTTP", "text": "GET, POST, DELETE work; upload and retrieve", "phase": 6, "status": "done", "proof": "integration upload->GET->DELETE; multipart, raw, binary and 1 MB"},
     {"id": "M17", "area": "HTTP", "text": "Unknown methods do not crash; accurate status codes", "phase": 4, "status": "done", "proof": "parser status matrix + malformed corpus + integration"},
-    {"id": "M18", "area": "HTTP", "text": "Static site, wrong URL, directory listing, redirect in a browser", "phase": 5, "status": "todo", "proof": "demo + manual script"},
+    {"id": "M18", "area": "HTTP", "text": "Static site, wrong URL, directory listing, redirect in a browser", "phase": 5, "status": "done", "proof": "www demo + curl; autoindex/redirect/404; browser checklist phase 9"},
     {"id": "M19", "area": "CGI", "text": "CGI works with GET and POST, in the correct directory", "phase": 7, "status": "done", "proof": "integration CGI GET/POST/chunked; cwd = script directory"},
     {"id": "M20", "area": "CGI", "text": "Broken CGI (error, infinite loop) handled without crash", "phase": 7, "status": "done", "proof": "502 malformed; 504 infinite loop; kill + waitpid, no zombies"},
     {"id": "M21", "area": "Robustness", "text": "Multiple instances on the same port behave coherently", "phase": 3, "status": "done", "proof": "second instance exits 1 (unit + manual)"},

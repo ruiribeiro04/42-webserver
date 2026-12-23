@@ -96,9 +96,13 @@ check-relink:
 	@echo "✓ no relink"
 
 valgrind-smoke: $(UNIT_BIN)
+	@mkdir -p $(REPORTS_DIR)
+	@rm -f $(REPORTS_DIR)/valgrind.log
 	@if command -v $(VALGRIND) >/dev/null 2>&1; then \
 		$(VALGRIND) --quiet --error-exitcode=1 --leak-check=full \
-			--errors-for-leak-kinds=all ./$(UNIT_BIN) && echo "✓ valgrind clean"; \
+			--errors-for-leak-kinds=all ./$(UNIT_BIN) && \
+			echo "valgrind clean" > $(REPORTS_DIR)/valgrind.log && \
+			echo "✓ valgrind clean"; \
 	else \
 		echo "valgrind: not available, skipping"; \
 	fi
@@ -112,6 +116,10 @@ style:
 dashboard:
 	@$(PYTHON) tools/dashboard.py
 	@echo "✓ docs/dashboard.html regenerated"
+
+selfcheck:
+	@$(PYTHON) tools/eval_selfcheck.py --root $(CURDIR) \
+		--reports $(REPORTS_DIR) --progress docs/progress.json
 
 setup:
 	@mkdir -p .git/hooks
@@ -128,6 +136,6 @@ fclean: clean
 re: fclean all
 
 .PHONY: all clean fclean re test test-fast test-san stress siege check \
-	check-relink valgrind-smoke compliance style dashboard setup
+	check-relink valgrind-smoke compliance style dashboard selfcheck setup
 
 -include $(DEPS) $(UNIT_DEPS)
