@@ -2,6 +2,7 @@
 # define WEBSERV_FILE_HPP
 
 # include <cstddef>
+# include <ctime>
 # include <string>
 
 // RAII read-only regular file. It is the only project class that opens disk
@@ -32,6 +33,7 @@ public:
 	int			fd(void) const;
 
 	std::size_t	size(void) const;
+	time_t		modified(void) const;
 
 	// Reads up to capacity bytes. Returns 0 at end of file. Throws
 	// SystemError on a read error.
@@ -57,6 +59,7 @@ private:
 
 	int			_fd;
 	std::size_t	_size;
+	time_t		_modified;
 };
 
 #endif

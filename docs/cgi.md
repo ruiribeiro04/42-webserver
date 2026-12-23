@@ -62,6 +62,29 @@ joined with `", "`.
 
 `PATH_INFO` is empty: paths are mapped to files, not split around a script.
 
+`SCRIPT_FILENAME` is the absolute script path when the configured root is
+absolute. With a relative root the child has already `chdir`ed into the
+script directory, so the basename is sent instead (php-cgi resolves it against
+the working directory); `SCRIPT_NAME` always keeps the request path.
+
+## Multiple interpreters
+
+One location can map several extensions:
+
+```
+location /cgi-bin {
+    cgi_ext .py .php .pl;
+    cgi_path .py /usr/bin/python3;
+    cgi_path .php /usr/bin/php-cgi;
+    cgi_path .pl /usr/bin/perl;
+}
+```
+
+`configs/eval/cgi-multi.conf` is the evaluation version of that block, and the
+integration suite detects `php-cgi` and `perl` with `shutil.which` and tests
+all three interpreters when they are present. `hello.php` and `hello.pl` in
+`www/cgi-bin/` are minimal demos.
+
 ## Failures
 
 - A script that exits without a header block, or writes a header line without
@@ -83,3 +106,15 @@ The provided `cgi_tester` is a dynamically linked Go binary; this NixOS
 development host cannot execute it directly (no generic ELF loader). It runs
 on the evaluation host, and the server treats it like any other
 self-executing CGI described above.
+
+## Cookies and sessions
+
+The server forwards `Cookie` into the CGI environment (`HTTP_COOKIE`) and any
+`Set-Cookie` header the script emits. `www/cgi-bin/session.py` shows a
+complete round trip: it issues `sid` with `Path=/; HttpOnly; SameSite=Lax`,
+keeps a visit counter in `www/uploads/sessions/`, and increments it on the
+next request. Open `/cgi-bin/session.py` twice, or use a cookie jar:
+
+```sh
+curl -c jar -b jar http://127.0.0.1:8080/cgi-bin/session.py
+```

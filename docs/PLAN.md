@@ -107,6 +107,7 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-20 | Only the request-header deadline is absolute (slowloris defence); body and write deadlines restart on every byte of progress | A slow but steady client is legitimate; a stalled one must still be reaped. The 50 MB integration case depends on this. |
 | D-21 | POST stores bodies under `upload_store` when configured, otherwise at the request path under the location root; it accepts raw bodies and multipart file parts, sanitises every filename to a single segment, and never overwrites (`O_EXCL`, 409). DELETE removes only regular files addressed by the root and refuses symlinks and directories (403/404/409). `upload_store` paths are relative to the server's working directory | POST-then-GET works on a plain tree, browser forms work unchanged, and the "delete anything under the root" interpretation stays auditable with one `lstat` + `std::remove`. Overwriting would make concurrent uploads and the demo site unsafe. |
 | D-22 | CGI scripts run when the location declares `cgi_ext` and an interpreter (`cgi_path`); an executable without a mapped extension is self-executing. The child gets the pipes, the script directory as cwd and a built CGI environment; the parent polls both pipes, streams stdout as chunked HTTP with backpressure, and kills + reaps on the 5 s deadline | Extension mapping is the nginx subset already in the config grammar; self-execution covers the provided `cgi_tester` without a rename. Poll-driven pipes keep the loop non-blocking, and kill+waitpid at every exit path guarantees no zombies. |
+| D-23 | Static responses carry `Last-Modified` and a strong `ETag` derived from size and mtime; `If-None-Match` (including `*` and `W/`) returns 304 with no body. Cookie sessions are demonstrated by a CGI script that receives `HTTP_COOKIE` and emits `Set-Cookie`; the server forwards both without interpreting them | Conditional GET is the cheap, testable half of caching and needs no extra syscalls. Keeping session state in the demo script avoids a server-side store and a new directive while still proving cookie round trips end to end. |
 
 ---
 
@@ -442,6 +443,15 @@ login.
    `Range`/`206`, `ETag`/`Last-Modified`/`304`, access log.
 
 Gate: dedicated bonus suite + demo; mandatory suite still 100%.
+
+Delivered: multiple CGI interpreters on one location (Python, PHP-CGI and
+Perl verified locally through the Nix paths, `configs/eval/cgi-multi.conf`),
+a cookie/session demo (`www/cgi-bin/session.py`, server-side file store,
+`HttpOnly`/`Path`, forwarded `Cookie`/`Set-Cookie`), and conditional GET
+(`Last-Modified`, size+mtime `ETag`, `If-None-Match` → 304 with no body).
+HEAD was already covered by phase 5. Range/206, virtual hosts and an access
+log remain optional; the mandatory suite stays green (365 unit tests,
+33 integration cases).
 
 **Total: ≈120–165 h.** Bonus never starts before `v1.0-mandatory` exists.
 

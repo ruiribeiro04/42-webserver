@@ -5,12 +5,13 @@
 
 # include <cerrno>
 # include <cstdio>
+# include <ctime>
 
 # include <fcntl.h>
 # include <sys/stat.h>
 # include <unistd.h>
 
-File::File(void) : _fd(-1), _size(0)
+File::File(void) : _fd(-1), _size(0), _modified(0)
 {
 }
 
@@ -69,6 +70,7 @@ File::OpenResult	File::openRead(const std::string &path)
 	}
 	_fd = fd;
 	_size = static_cast<std::size_t>(info.st_size);
+	_modified = info.st_mtime;
 	return (OPENED);
 }
 
@@ -80,6 +82,7 @@ void	File::close(void)
 		_fd = -1;
 	}
 	_size = 0;
+	_modified = 0;
 }
 
 bool	File::isOpen(void) const
@@ -95,6 +98,11 @@ int	File::fd(void) const
 std::size_t	File::size(void) const
 {
 	return (_size);
+}
+
+time_t	File::modified(void) const
+{
+	return (_modified);
 }
 
 std::size_t	File::read(char *buffer, std::size_t capacity)
@@ -116,11 +124,14 @@ void	File::swap(File &other)
 {
 	const int			fd = _fd;
 	const std::size_t	size = _size;
+	const time_t		modified = _modified;
 
 	_fd = other._fd;
 	_size = other._size;
+	_modified = other._modified;
 	other._fd = fd;
 	other._size = size;
+	other._modified = modified;
 }
 
 File::OpenResult	File::create(const std::string &path)
@@ -149,6 +160,7 @@ File::OpenResult	File::create(const std::string &path)
 	}
 	_fd = fd;
 	_size = 0;
+	_modified = std::time(NULL);
 	return (OPENED);
 }
 

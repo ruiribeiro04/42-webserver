@@ -3,6 +3,7 @@
 
 #include "Directory.hpp"
 #include "Html.hpp"
+#include "HttpDate.hpp"
 #include "HttpMethod.hpp"
 #include "HttpStatus.hpp"
 #include "Mime.hpp"
@@ -42,6 +43,30 @@ static std::string	baseName(const std::string &path)
 	const std::size_t	slash = path.find_last_of('/');
 
 	return (slash == std::string::npos ? path : path.substr(slash + 1));
+}
+
+// If-None-Match is a comma-separated list; weak validators ("W/") compare
+// like their strong form for our purposes because the ETag is content-based
+// (size + mtime).
+static bool	etagMatches(const std::string &condition,
+	const std::string &etag)
+{
+	const std::vector<std::string>	tokens = Str::split(condition, ',');
+
+	for (std::size_t index = 0; index < tokens.size(); ++index)
+	{
+		std::string	value = Str::trim(tokens[index]);
+
+		if (value.size() > 2 && value[0] == 'W' && value[1] == '/')
+		{
+			value = Str::trim(value.substr(2));
+		}
+		if (value == etag)
+		{
+			return (true);
+		}
+	}
+	return (false);
 }
 
 // Extension mapping first; then an executable dropped into a CGI location
@@ -255,8 +280,13 @@ StaticHandler::Outcome	StaticHandler::servePath(const Request &request,
 	}
 	if (result == File::OPENED)
 	{
-		deliver(response, file, path);
-		return (STREAM);
+		const Outcome	outcome = deliver(request, response, file, path);
+
+		if (outcome == COMPLETE)
+		{
+			file.close();
+		}
+		return (outcome);
 	}
 	if (result == File::MISSING)
 	{
@@ -314,8 +344,13 @@ StaticHandler::Outcome	StaticHandler::serveDirectory(const Request &request,
 			continue;
 		}
 		file.swap(candidate);
-		deliver(response, file, indexPath);
-		return (STREAM);
+		const Outcome	outcome = deliver(request, response, file, indexPath);
+
+		if (outcome == COMPLETE)
+		{
+			file.close();
+		}
+		return (outcome);
 	}
 	if (location.autoindex())
 	{
@@ -366,13 +401,32 @@ StaticHandler::Outcome	StaticHandler::listDirectory(const Request &request,
 	return (COMPLETE);
 }
 
-void	StaticHandler::deliver(Response &response, const File &file,
-	const std::string &path) const
+StaticHandler::Outcome	StaticHandler::deliver(const Request &request,
+	Response &response, const File &file, const std::string &path) const
 {
+	const std::string	etag("\"" + Str::fromUnsigned(
+			static_cast<unsigned long>(file.size())) + "-"
+			+ Str::fromUnsigned(static_cast<unsigned long>(
+				file.modified())) + "\"");
+	std::string			condition;
+
+	response.setHeader("ETag", etag);
+	if (file.modified() > 0)
+	{
+		response.setHeader("Last-Modified",
+			HttpDate::format(file.modified()));
+	}
+	if (request.headers().get("If-None-Match", condition)
+		&& (Str::trim(condition) == "*" || etagMatches(condition, etag)))
+	{
+		response.setStatus(HttpStatus::HTTP_NOT_MODIFIED);
+		return (COMPLETE);
+	}
 	response.setStatus(HttpStatus::HTTP_OK);
 	response.setHeader("Content-Type", Mime::forPath(path));
 	response.setHeader("Content-Length",
 		Str::fromUnsigned(static_cast<unsigned long>(file.size())));
+	return (STREAM);
 }
 
 void	StaticHandler::error(const ServerConfig &server,
