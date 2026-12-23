@@ -78,6 +78,12 @@ expires. Body and keep-alive deadlines arrive with the HTTP parser in phase 4.
 
 `RequestParser` is pure: it reads from a `Buffer`, never from a socket, and
 throws `HttpError(status, reason)` for every protocol violation. Framing
+follows RFC 9112 cons a fresh header deadline when the next request starts.
+
+## Request parsing and framing
+
+`RequestParser` is pure: it reads from a `Buffer`, never from a socket, and
+throws `HttpError(status, reason)` for every protocol violation. Framing
 follows RFC 9112 conservatively:
 
 - CRLF only; a bare LF never terminates a line (a peer that sends only LF
@@ -98,6 +104,28 @@ Parser errors close the connection after the status response: the stream can
 no longer be trusted to stay in sync, which closes the request-smuggling
 class of bugs instead of guessing. `408 Request Timeout` is sent when the
 header or body deadline expires.
+
+## Static files and directories
+
+`StaticHandler` never touches a socket or a raw descriptor: it asks `File` or
+`Directory` for data and returns either a complete `Response` or a `File` that
+the event loop streams in 64 KiB slices. Only regular files are served;
+symlinks, devices, sockets and FIFOs are refused with 403, and `O_NOFOLLOW`
+closes the `lstat`/`open` race for the final component. Paths come from
+`PathResolver`, which re-validates every decoded segment before the first
+filesystem call (decision D-19).
+
+A directory without a trailing slash redirects (301) to the slash form; with
+the slash it serves the first configured `index`, lists the directory when
+`autoindex on` (names HTML-escaped, hrefs percent-encoded), or returns 403.
+Missing paths use the configured `error_page` document when it can be read
+(capped at 1 MiB), otherwise a small built-in page. HEAD runs the same path
+and headers as GET but the event loop drops the payload.
+
+`Date`, `Server`, `Content-Length` and `Connection` are added by `Response`
+unless the handler set them, so every reply has the same closing headers. The
+`errorResponse()` still used before a handler runs (parser failures, 408) is
+deliberately plain `text/plain` and always closes the connection.
 
 ## Build
 
