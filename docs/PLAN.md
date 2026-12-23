@@ -106,6 +106,7 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-19 | Static files must be regular files opened under the matched root, with symlinks refused (403, `O_NOFOLLOW`); directories redirect to a trailing slash, serve the first configured index, list when `autoindex on`, or return 403; error pages are resolved against the server root | One auditable rule closes both traversal and symlink escapes; `alias` needs path rewriting that the nginx subset does not require, so roots stay prefix-based. |
 | D-20 | Only the request-header deadline is absolute (slowloris defence); body and write deadlines restart on every byte of progress | A slow but steady client is legitimate; a stalled one must still be reaped. The 50 MB integration case depends on this. |
 | D-21 | POST stores bodies under `upload_store` when configured, otherwise at the request path under the location root; it accepts raw bodies and multipart file parts, sanitises every filename to a single segment, and never overwrites (`O_EXCL`, 409). DELETE removes only regular files addressed by the root and refuses symlinks and directories (403/404/409). `upload_store` paths are relative to the server's working directory | POST-then-GET works on a plain tree, browser forms work unchanged, and the "delete anything under the root" interpretation stays auditable with one `lstat` + `std::remove`. Overwriting would make concurrent uploads and the demo site unsafe. |
+| D-22 | CGI scripts run when the location declares `cgi_ext` and an interpreter (`cgi_path`); an executable without a mapped extension is self-executing. The child gets the pipes, the script directory as cwd and a built CGI environment; the parent polls both pipes, streams stdout as chunked HTTP with backpressure, and kills + reaps on the 5 s deadline | Extension mapping is the nginx subset already in the config grammar; self-execution covers the provided `cgi_tester` without a rename. Poll-driven pipes keep the loop non-blocking, and kill+waitpid at every exit path guarantees no zombies. |
 
 ---
 
@@ -119,14 +120,15 @@ headers/ + srcs/               one class per file, no namespaces
   Config, Parser, Server, Location
   Request, RequestParser, Headers, Response, StaticHandler
   Multipart, UploadHandler      POST bodies and DELETE
-  CgiHandler                    phase 7
+  CgiHandler, CgiProcess        phase 7 CGI
   Uri, Query, PathResolver, HttpStatus, Mime, HttpDate, Html
   Buffer, Str, PercentCodec, Error, SystemError, UriError
 tests/     unit (C++98) · integration (Python3) · stress/fuzz (Python3)
 configs/   default.conf · eval/*.conf · invalid/*.conf
 www/       demo static site + CGI + forms + uploads
 tools/     dashboard.py · compliance.sh · style_check.sh · eval_selfcheck.py · hooks/
-docs/      PLAN.md · style.md · config-grammar.md · progress.json · dashboard.html · eval-sheet.md · compliance.md · adr/
+docs/      PLAN.md · style.md · config-grammar.md · cgi.md · progress.json ·
+           dashboard.html · eval-sheet.md · compliance.md · adr/
 ```
 
 ### Connection state machine
@@ -143,9 +145,9 @@ Every state has a deadline. No state may wait without a timeout.
 
 ### Layering rules
 
-1. `Socket`, `Listener`, `PollSet`, `Signals`, `Clock`, `File` and `Directory`
-   are the only code with raw fds, `struct sockaddr`, `pollfd`,
-   `clock_gettime` or directory streams.
+1. `Socket`, `Listener`, `PollSet`, `Signals`, `Clock`, `File`, `Directory` and
+   `CgiProcess` are the only code with raw fds, `struct sockaddr`, `pollfd`,
+   `clock_gettime`, directory streams, `fork`/`execve` or `waitpid`.
 2. Nothing above them may call `read`/`write` directly.
 3. Handlers receive a resolved `Request` + `Location` and return a `Response`
    (or start an async CGI job); they never touch sockets.
@@ -382,6 +384,17 @@ output parsing (`Status:`, optional `Content-Length`, otherwise EOF), timeout +
 
 Gate: Python CGI (GET/POST/form/chunked/large/slow/error/infinite loop),
 42 `cgi_tester`, PHP and Perl scripts.
+
+Delivered: `CgiProcess` (fork/exec/chdir, non-blocking pipes, kill+waitpid)
+and `CgiHandler` (CGI environment, incremental header parsing, status
+forwarding, malformed/empty output detection). The loop pumps the de-chunked
+body into stdin, streams stdout as chunked HTTP with a 256 KiB high-water
+mark, and answers 502/504. `docs/cgi.md` documents the contract. 362 unit
+tests and 29 integration cases cover GET/POST/chunked/large/redirect/
+malformed/timeout and zombie reaping with Python scripts. The provided
+`cgi_tester` is dynamically linked and cannot run on this NixOS host; the
+self-executing path is implemented for the evaluation host, where PHP and
+Perl are also configurable through `cgi_path`.
 
 ### Phase 8 — Hardening, stress, memory (12–16 h)
 
