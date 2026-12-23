@@ -349,7 +349,8 @@ a `default` unless the enum is exhaustively handled and the compiler proves it.
   ```
 
 - `g_shutdown` is the only global variable. It is defined once in
-  `Webserver.cpp` (or `main.cpp`) and set from the signal handler.
+  `srcs/Signals.cpp`, next to the handler that sets it, and declared `extern`
+  in `headers/webserv.hpp`.
 
 ---
 
@@ -542,8 +543,11 @@ Forbidden: `printf`, `malloc`, `free`, `strcpy`, `strcat`, `strlen`, `atoi`,
 - A second instance on an already-bound port exits cleanly with a clear
   message; no `SO_REUSEPORT`.
 - `SIGPIPE` ignored.
-- `SIGINT`/`SIGTERM` set `g_shutdown`; the loop exits gracefully, closes
-  descriptors, reaps children.
+- `SIGINT`/`SIGTERM` set `g_shutdown` through `signal()` and write one byte to
+  a self-pipe, so a blocked `poll()` wakes up immediately; the loop exits
+  gracefully and closes every descriptor.
+- Deadlines are monotonic milliseconds passed explicitly into `Client`, which
+  keeps timeout tests deterministic.
 - No fd leaks, no zombies, no crash under malformed input.
 
 ---
