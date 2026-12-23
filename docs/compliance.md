@@ -74,6 +74,31 @@ to a self-pipe, so shutdown is immediate even inside a blocking `poll()`.
 Every connection carries a monotonic deadline; idle clients are closed when it
 expires. Body and keep-alive deadlines arrive with the HTTP parser in phase 4.
 
+## Request parsing and framing
+
+`RequestParser` is pure: it reads from a `Buffer`, never from a socket, and
+throws `HttpError(status, reason)` for every protocol violation. Framing
+follows RFC 9112 conservatively:
+
+- CRLF only; a bare LF never terminates a line (a peer that sends only LF
+  hits the header deadline and receives 408);
+- no obs-fold, no whitespace before the colon, no control bytes in values;
+- one `Content-Length` or one `Transfer-Encoding: chunked`, never both, never
+  duplicated; any other transfer coding is 501;
+- `Host` is mandatory on HTTP/1.1 for origin-form targets; an absolute-form
+  target supplies the authority and must agree with `Host` when both are
+  present;
+- chunked bodies accept extensions, reject invalid sizes and missing CRLF,
+  and consume (bounded) trailers without trusting them;
+- the body limit comes from the matched location and is checked before the
+  bytes are buffered (413), including the declared `Content-Length` before a
+  `100 Continue` is sent.
+
+Parser errors close the connection after the status response: the stream can
+no longer be trusted to stay in sync, which closes the request-smuggling
+class of bugs instead of guessing. `408 Request Timeout` is sent when the
+header or body deadline expires.
+
 ## Build
 
 `-std=c++98 -Wall -Wextra -Werror`, objects in `build/`, dependency files,

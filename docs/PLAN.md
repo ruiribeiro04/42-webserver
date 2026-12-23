@@ -102,6 +102,7 @@ code. `errno` remains legal *outside* I/O control flow: `socket`, `bind`,
 | D-15 | Zero project namespaces, no `using namespace`/`using`/`friend`, `#ifndef` guards instead of `#pragma once`, Allman braces, tabs, 80 columns, `headers/` + `srcs/` | Matches the 42 house style and the reference repositories; enforced by `make style` (`tools/style_check.sh`). |
 | D-16 | Configuration is lexed, parsed and validated into immutable `Config`/`ServerConfig`/`Location` objects; flat inheritance (locations inherit the server, never another location); duplicate exact `host:port` is fatal; `cgi_ext` declares extensions and `cgi_path` maps an extension or sets a default interpreter; config files are capped at 1 MiB | No partially valid state reaches the server; every rejection carries `file:line:col`; the model is cheap to copy and safe to share with the event loop. |
 | D-17 | Fixed listener/client capacities with slot reuse (`SERVER_MAX_LISTENERS`, `SERVER_MAX_CLIENTS`), `signal()` plus a self-pipe for `SIGINT`/`SIGTERM`, and a monotonic millisecond clock passed explicitly into the state machines | Strict C++98 has no move semantics, so owning non-copyable sockets cannot live in standard containers without heap ownership; slots keep the loop allocation-free, the self-pipe makes shutdown immediate and the explicit clock makes deadline tests deterministic. `sigaction` is not in the subject's allowed function list; `signal` is. |
+| D-18 | Requests are parsed incrementally into an immutable `Request` under RFC 9112 framing: strict CRLF, no obs-fold, `Content-Length` XOR `Transfer-Encoding: chunked`, authority from absolute-form targets, and the body limit taken from the matched location before any body byte is buffered. Protocol errors throw `HttpError` with the status to send (400/408/413/414/431/501/505) and the connection closes after the error response | The parser is pure (no I/O), so it is exhaustively unit-testable; nothing is buffered before its size is authorised; rejecting ambiguous framing closes the request-smuggling class of bugs instead of guessing. |
 
 ---
 
@@ -112,7 +113,7 @@ headers/ + srcs/               one class per file, no namespaces
   Webserver                    argv/config → run(); top-level catch
   Socket, PollSet, Signals     the ONLY layer that speaks POSIX
   Config, Parser, Server, Location
-  Request, Response, Router, CgiHandler
+  Request, RequestParser, Headers, Response, Router, CgiHandler
   StaticFile, Autoindex, Redirect, Upload, Delete
   Uri, Query, PathResolver, HttpStatus, Mime, HttpDate
   Buffer, Str, Error, SystemError, UriError
@@ -227,7 +228,7 @@ make siege       → availability ≥ 99.5%, RSS stable (Phase 8+)
 - `main` — default branch, **release-only**, always green, tagged per phase.
 - `dev` — integration branch; short-lived `feat/*` branches from `dev`.
 - Conventional Commits: `feat(config): ...`, `test(http): ...`, `docs(plan): ...`.
-- Tags: `v0.1-bootstrap`, `v0.2-core`, `v0.3-config`, `v0.4-loop`,
+- Tags: `v0.1-bootstrap`, `v0.2-core`, `v0.3-config`, `v0.4-event-loop`,
   `v0.5-http`, `v0.6-static`, `v0.7-upload`, `v0.8-cgi`, `v0.9-hardening`,
   `v1.0-mandatory`, `v1.1-bonus`.
 - `tools/hooks/pre-commit` runs `make test-fast`; `make check` before merging
@@ -318,6 +319,12 @@ pipelining queue, absolute-form target, `Expect: 100-continue` decision.
 Codes: 400, 408, 413, 431, 501, 505.
 
 Gate: ≥150 adversarial unit cases + raw-socket integration.
+
+Delivered: `RequestParser`, `Headers`, `Request` and `HttpError` (70 new unit
+tests, 272 total, many table-driven), keep-alive and pipelining in the loop,
+the `100 Continue` interim response, `408` on header/body deadlines, and a
+12-case raw-socket suite in `tests/integration/run.py` that runs the real
+binary on two ports inside `make test`.
 
 ### Phase 5 — Response engine + static GET (12–16 h)
 

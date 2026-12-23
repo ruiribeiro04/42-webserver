@@ -1,7 +1,7 @@
 {
   "project": "webserv",
   "tagline": "an HTTP/1.1 server in strict C++98",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "updated": "2026-12-23",
   "branch": "dev",
   "authors": ["PLACEHOLDER1", "PLACEHOLDER2"],
@@ -78,15 +78,15 @@
       "slug": "http",
       "title": "HTTP request parsing",
       "estimate_hours": [14, 18],
-      "status": "todo",
+      "status": "done",
       "tasks": [
-        {"title": "Request line + header grammar with limits", "done": false},
-        {"title": "Content-Length and chunked decoding (trailers)", "done": false},
-        {"title": "Host requirement, keep-alive policy, pipelining", "done": false},
-        {"title": "400/408/413/431/501/505 paths", "done": false},
-        {"title": "150+ adversarial parser cases", "done": false}
+        {"title": "Request line + header grammar with limits", "done": true},
+        {"title": "Content-Length and chunked decoding (trailers)", "done": true},
+        {"title": "Host requirement, keep-alive policy, pipelining", "done": true},
+        {"title": "400/408/413/431/501/505 paths", "done": true},
+        {"title": "150+ adversarial parser cases", "done": true}
       ],
-      "gate": "unit corpus + raw-socket integration green"
+      "gate": "272 unit tests (~190 request samples) + 12 raw-socket integration cases; valgrind and ASan/UBSan green"
     },
     {
       "id": 5,
@@ -189,13 +189,13 @@
     {"id": "M08", "area": "Build", "text": "C++98 build, -Wall -Wextra -Werror, no relink", "phase": 0, "status": "done", "proof": "make check"},
     {"id": "M09", "area": "Config", "text": "Multiple websites on different interfaces and ports", "phase": 3, "status": "done", "proof": "two-port unit test + manual curl"},
     {"id": "M10", "area": "Config", "text": "Default/modifiable error page (404)", "phase": 5, "status": "todo", "proof": "integration"},
-    {"id": "M11", "area": "Config", "text": "Client body size limit returns 413", "phase": 6, "status": "todo", "proof": "integration"},
+    {"id": "M11", "area": "Config", "text": "Client body size limit returns 413", "phase": 6, "status": "done", "proof": "parser limit check + integration 413"},
     {"id": "M12", "area": "Config", "text": "Routes to different directories", "phase": 5, "status": "todo", "proof": "configs/eval + integration"},
     {"id": "M13", "area": "Config", "text": "Default file served for a directory", "phase": 5, "status": "todo", "proof": "integration"},
     {"id": "M14", "area": "Config", "text": "Accepted methods per route (405 + Allow)", "phase": 5, "status": "todo", "proof": "integration"},
     {"id": "M15", "area": "Config", "text": "Duplicate interface:port rejected at startup", "phase": 2, "status": "done", "proof": "unit + config fixtures"},
     {"id": "M16", "area": "HTTP", "text": "GET, POST, DELETE work; upload and retrieve", "phase": 6, "status": "todo", "proof": "integration"},
-    {"id": "M17", "area": "HTTP", "text": "Unknown methods do not crash; accurate status codes", "phase": 4, "status": "todo", "proof": "fuzz + status matrix"},
+    {"id": "M17", "area": "HTTP", "text": "Unknown methods do not crash; accurate status codes", "phase": 4, "status": "done", "proof": "parser status matrix + malformed corpus + integration"},
     {"id": "M18", "area": "HTTP", "text": "Static site, wrong URL, directory listing, redirect in a browser", "phase": 5, "status": "todo", "proof": "demo + manual script"},
     {"id": "M19", "area": "CGI", "text": "CGI works with GET and POST, in the correct directory", "phase": 7, "status": "todo", "proof": "CGI suite + cgi_tester"},
     {"id": "M20", "area": "CGI", "text": "Broken CGI (error, infinite loop) handled without crash", "phase": 7, "status": "todo", "proof": "CGI error tests"},

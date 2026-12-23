@@ -18,7 +18,9 @@
 # include "ConfigParser.hpp"
 # include "Error.hpp"
 # include "ErrorPage.hpp"
+# include "Headers.hpp"
 # include "HttpDate.hpp"
+# include "HttpError.hpp"
 # include "HttpMethod.hpp"
 # include "HttpStatus.hpp"
 # include "Listen.hpp"
@@ -30,6 +32,8 @@
 # include "PercentCodec.hpp"
 # include "PollSet.hpp"
 # include "Query.hpp"
+# include "Request.hpp"
+# include "RequestParser.hpp"
 # include "Server.hpp"
 # include "ServerConfig.hpp"
 # include "Signals.hpp"
@@ -40,7 +44,7 @@
 # include "UriError.hpp"
 
 // Set by the SIGINT/SIGTERM handler; the event loop exits gracefully when it
-// becomes non-zero. Defined once, in srcs/main.cpp.
+// becomes non-zero. Defined once, in srcs/Signals.cpp.
 extern volatile sig_atomic_t	g_shutdown;
 
 #endif

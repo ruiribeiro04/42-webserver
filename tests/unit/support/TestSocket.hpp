@@ -135,4 +135,39 @@ inline std::string	readUntilEof(int fd)
 	}
 }
 
+// Reads at least `wanted` bytes, polling with a hard timeout so a bug fails
+// the test instead of blocking it forever. Returns everything read so far.
+inline std::string	readAtLeast(int fd, std::size_t wanted)
+{
+	std::string	received;
+	char		buffer[4096];
+
+	while (received.size() < wanted)
+	{
+		struct pollfd	entry;
+
+		entry.fd = fd;
+		entry.events = POLLIN;
+		entry.revents = 0;
+		const int	ready = ::poll(&entry, 1, 5000);
+
+		if (ready == 0)
+		{
+			throw std::runtime_error("readAtLeast() timed out");
+		}
+		if (ready < 0)
+		{
+			throw std::runtime_error("poll() failed");
+		}
+		const ssize_t	count = ::read(fd, buffer, sizeof(buffer));
+
+		if (count <= 0)
+		{
+			throw std::runtime_error("connection closed too early");
+		}
+		received.append(buffer, static_cast<std::size_t>(count));
+	}
+	return (received);
+}
+
 #endif
