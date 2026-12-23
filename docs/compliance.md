@@ -48,6 +48,14 @@ Rejected at startup with a clear message (the eval sheet accepts this unless
 virtual hosts are implemented). A second `webserv` process on a taken port exits
 cleanly instead of crashing.
 
+## Configuration
+
+Configuration files are read with `std::ifstream` (the standard library, not a
+system-call wrapper), capped at 1 MiB, and fully lexed, parsed and validated
+before the event loop starts. A malformed file exits with status 1 and a
+`file:line:column: reason` message; no partial configuration ever reaches the
+server. The accepted subset is documented in `docs/config-grammar.md`.
+
 ## Build
 
 `-std=c++98 -Wall -Wextra -Werror`, objects in `build/`, dependency files,
