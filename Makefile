@@ -8,6 +8,8 @@
 #   test       unit + integration tests
 #   test-san   unit + integration under ASan/UBSan
 #   check      full gate: build, no-relink, tests, compliance, valgrind
+#   stress     fuzz, slowloris, 10 MB upload, RSS, signals, permissions
+#   siege      short siege benchmark, gate 99.5% availability
 #   dashboard  regenerate docs/dashboard.html from docs/progress.json
 #   setup      install the git hooks
 
@@ -65,6 +67,12 @@ test-fast: $(UNIT_BIN)
 	@mkdir -p $(REPORTS_DIR)
 	@./$(UNIT_BIN) --json $(REPORTS_DIR)/unit.json
 
+stress: all
+	@$(PYTHON) tests/stress/run.py --root $(CURDIR) --reports $(REPORTS_DIR)
+
+siege: all
+	@bash tools/siege.sh
+
 test: test-fast $(NAME)
 	@if [ -f tests/integration/run.py ]; then \
 		$(PYTHON) tests/integration/run.py --root $(CURDIR) --reports $(REPORTS_DIR); \
@@ -119,7 +127,7 @@ fclean: clean
 
 re: fclean all
 
-.PHONY: all clean fclean re test test-fast test-san check check-relink \
-	valgrind-smoke compliance style dashboard setup
+.PHONY: all clean fclean re test test-fast test-san stress siege check \
+	check-relink valgrind-smoke compliance style dashboard setup
 
 -include $(DEPS) $(UNIT_DEPS)
