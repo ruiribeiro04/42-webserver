@@ -1,4 +1,6 @@
 #include "StaticHandler.hpp"
+#include <unistd.h>
+
 #include "Directory.hpp"
 #include "Html.hpp"
 #include "HttpMethod.hpp"
@@ -35,6 +37,31 @@ static std::string	htmlPage(const std::string &title,
 	return (page);
 }
 
+static std::string	baseName(const std::string &path)
+{
+	const std::size_t	slash = path.find_last_of('/');
+
+	return (slash == std::string::npos ? path : path.substr(slash + 1));
+}
+
+// Extension mapping first; then an executable dropped into a CGI location
+// (this is how the provided `cgi_tester` is exercised without renaming it).
+static bool	resolveInterpreter(const Location &location,
+	const std::string &path, std::string &interpreter)
+{
+	if (location.cgiInterpreterForPath(path, interpreter))
+	{
+		return (true);
+	}
+	if (location.cgiExtensions().empty()
+		|| ::access(path.c_str(), X_OK) != 0)
+	{
+		return (false);
+	}
+	interpreter = baseName(path);
+	return (true);
+}
+
 StaticHandler::StaticHandler(void)
 {
 }
@@ -56,7 +83,7 @@ StaticHandler::~StaticHandler(void)
 
 StaticHandler::Outcome	StaticHandler::handle(const Request &request,
 	const ServerConfig &server, const Location &location, Response &response,
-	File &file) const
+	File &file, CgiTarget *cgi) const
 {
 	if (location.hasRedirect())
 	{
@@ -65,6 +92,32 @@ StaticHandler::Outcome	StaticHandler::handle(const Request &request,
 	if (!location.allowsMethod(request.methodMask()))
 	{
 		return (methodNotAllowed(request, location, response));
+	}
+	if (cgi != NULL && (request.methodMask() == HttpMethod::GET
+			|| request.methodMask() == HttpMethod::HEAD
+			|| request.methodMask() == HttpMethod::POST))
+	{
+		std::string	path;
+
+		if (PathResolver::join(location.root(), request.uri().segments(),
+				path))
+		{
+			std::string	interpreter;
+
+			if (resolveInterpreter(location, path, interpreter))
+			{
+				File	probe;
+
+				if (probe.openRead(path) == File::OPENED)
+				{
+					probe.close();
+					cgi->scriptPath = path;
+					cgi->scriptName = request.uri().path();
+					cgi->interpreter = interpreter;
+					return (CGI);
+				}
+			}
+		}
 	}
 	if (request.methodMask() != HttpMethod::GET
 		&& request.methodMask() != HttpMethod::HEAD)

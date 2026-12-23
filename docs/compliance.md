@@ -7,15 +7,16 @@ decisions that a reviewer (or the evaluator) will ask about.
 
 The subject whitelists system interfaces. Our design keeps them in a small set
 of classes (`Socket`, `Listener`, `PollSet`, `Signals`, `Clock`, `File`,
-`Directory`, `Multipart`, `UploadHandler`, `CgiHandler`), so the audit stays
-short and reviewable.
+`Directory`, `Multipart`, `UploadHandler`, `CgiHandler`, `CgiProcess`), so
+the audit stays short and reviewable.
 
 | Function | Status | Where / why |
 |---|---|---|
 | `socket`, `bind`, `listen`, `accept`, `setsockopt`, `getsockname`, `getaddrinfo`, `freeaddrinfo`, `connect` | allowed | `Listener` |
 | `poll`, `fcntl` (`F_SETFL`, `O_NONBLOCK`, `FD_CLOEXEC`) | allowed | `PollSet`, `Socket`, `File` |
 | `read`, `write`, `send`, `recv`, `shutdown`, `close` | allowed | `Socket`, `PollSet`, `File`, CGI pipes |
-| `fork`, `execve`, `pipe`, `dup`, `dup2`, `waitpid`, `kill`, `chdir` | allowed | `CgiHandler` |
+| `fork`, `execve`, `_exit`, `pipe`, `dup2`, `waitpid`, `kill`, `chdir` | allowed | `CgiProcess` |
+| `sysconf` (`_SC_OPEN_MAX`) | allowed | `CgiProcess`, closing inherited descriptors |
 | `signal`, `sig_atomic_t` | allowed | `Signals` (self-pipe wakeup) |
 | `clock_gettime` (`CLOCK_MONOTONIC`) | allowed | `Clock`, for deadlines |
 | `open` (`O_RDONLY`; `O_WRONLY|O_CREAT|O_EXCL`), `read`, `write`, `lstat`, `fstat`, `close` | allowed | `File`, static files and uploads |
@@ -76,8 +77,9 @@ serving existing clients.
 to a self-pipe, so shutdown is immediate even inside a blocking `poll()`.
 Every connection carries a monotonic deadline: the request-header deadline is
 absolute (10 s, slowloris defence), while the body and write deadlines restart
-on every byte of progress (30 s and 10 s of stall). A keep-alive connection
-gets a fresh header deadline when the next request starts.
+on every byte of progress (30 s and 10 s of stall). A CGI exchange has an
+absolute 5 s deadline (`Client::CGI_TIMEOUT_MS`). A keep-alive connection gets
+a fresh header deadline when the next request starts.
 
 ## Request parsing and framing
 
@@ -126,6 +128,27 @@ Conflict, never an overwrite. DELETE resolves the request path under the
 location root, accepts only regular files (`lstat`), and removes them with
 `std::remove`; directories are 409, missing paths 404, symlinks and devices
 403. The response is 204 No Content with no body.
+
+## CGI
+
+`CgiProcess` is the only code that forks or reaps. It closes every inherited
+descriptor in the child (a CGI cannot keep a listener alive), `chdir`s into
+the script's directory and `execve`s the configured interpreter. The parent
+sides of the pipes are non-blocking and registered in the same `poll()` as the
+sockets; the request body is written to stdin and stdout is parsed into a CGI
+header block plus a body.
+
+The response is always framed by the server (chunked when the script gives no
+usable `Content-Length`), so a script cannot desynchronise the connection. A
+256 KiB high-water mark pauses the child's stdout while a slow client drains,
+which keeps memory bounded for large outputs. `Status:` is honoured, and the
+other CGI headers are forwarded.
+
+Timeout and failure paths call `kill(SIGKILL)` and `waitpid`, including when
+the client hangs up or the server shuts down, so no zombie survives a request.
+A script with no output or a malformed header line is a 502; a script killed
+at the 5 s deadline before sending headers is a 504. See `docs/cgi.md` for the
+environment and testing notes.
 
 ## Static files and directories
 

@@ -6,6 +6,7 @@
 
 const std::size_t	Client::HEAD_TIMEOUT_MS = 10000;
 const std::size_t	Client::BODY_TIMEOUT_MS = 30000;
+const std::size_t	Client::CGI_TIMEOUT_MS = 5000;
 const std::size_t	Client::WRITE_TIMEOUT_MS = 10000;
 const std::size_t	Client::MAX_INPUT = 16UL * 1024UL * 1024UL;
 
@@ -14,7 +15,9 @@ static const std::size_t	FILE_CHUNK = 65536;
 
 Client::Client(void)
 	: _socket(), _input(), _output(), _parser(), _state(CLOSED), _deadline(0),
-	_server(NULL), _peer(), _keepAlive(false), _file(), _fileRemaining(0)
+	_server(NULL), _peer(), _keepAlive(false), _file(), _fileRemaining(0),
+	_cgi(), _cgiHeadSent(false), _cgiPaused(false), _cgiHeadOnly(false),
+	_peerHost(), _localPort(0)
 {
 }
 
@@ -23,12 +26,15 @@ Client::~Client(void)
 }
 
 void	Client::open(Socket &socket, const ServerConfig *server,
-	const std::string &peer, std::size_t now)
+	const std::string &peer, std::size_t now, const std::string &peerHost,
+	int localPort)
 {
 	close();
 	_socket.swap(socket);
 	_server = server;
 	_peer = peer;
+	_peerHost = peerHost;
+	_localPort = localPort;
 	setState(READING_REQUEST, now);
 }
 
@@ -45,6 +51,12 @@ void	Client::close(void)
 	_keepAlive = false;
 	_file.close();
 	_fileRemaining = 0;
+	_cgi.stop();
+	_cgiHeadSent = false;
+	_cgiPaused = false;
+	_cgiHeadOnly = false;
+	_peerHost.clear();
+	_localPort = 0;
 }
 
 bool	Client::isOpen(void) const
@@ -200,6 +212,51 @@ const std::string	&Client::peer(void) const
 	return (_peer);
 }
 
+const std::string	&Client::peerHost(void) const
+{
+	return (_peerHost);
+}
+
+int	Client::localPort(void) const
+{
+	return (_localPort);
+}
+
+CgiHandler	&Client::cgi(void)
+{
+	return (_cgi);
+}
+
+bool	Client::cgiHeadSent(void) const
+{
+	return (_cgiHeadSent);
+}
+
+void	Client::setCgiHeadSent(bool sent)
+{
+	_cgiHeadSent = sent;
+}
+
+bool	Client::cgiPaused(void) const
+{
+	return (_cgiPaused);
+}
+
+void	Client::setCgiPaused(bool paused)
+{
+	_cgiPaused = paused;
+}
+
+bool	Client::cgiHeadOnly(void) const
+{
+	return (_cgiHeadOnly);
+}
+
+void	Client::setCgiHeadOnly(bool headOnly)
+{
+	_cgiHeadOnly = headOnly;
+}
+
 std::size_t	Client::timeoutFor(State state)
 {
 	if (state == WRITING || state == CLOSING)
@@ -209,6 +266,10 @@ std::size_t	Client::timeoutFor(State state)
 	if (state == READING_BODY)
 	{
 		return (BODY_TIMEOUT_MS);
+	}
+	if (state == CGI_RUNNING)
+	{
+		return (CGI_TIMEOUT_MS);
 	}
 	if (state == READING_REQUEST)
 	{

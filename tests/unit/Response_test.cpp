@@ -1,6 +1,7 @@
 #include "test_framework.hpp"
 #include "HttpStatus.hpp"
 #include "Response.hpp"
+#include "Version.hpp"
 
 # include <cstddef>
 # include <string>
@@ -27,7 +28,9 @@ TEST(response, default_is_a_200_with_close)
 	CHECK_EQ(static_cast<std::size_t>(0),
 		wire.find("HTTP/1.1 200 OK\r\n"));
 	CHECK(wire.find("Date: ") != std::string::npos);
-	CHECK(wire.find("\r\nServer: webserv/0.5\r\n") != std::string::npos);
+	CHECK(wire.find("\r\nServer: ") != std::string::npos);
+	CHECK(wire.find(std::string("Server: ") + Version::STRING)
+		!= std::string::npos);
 	CHECK(wire.find("\r\nContent-Length: 0\r\n") != std::string::npos);
 	CHECK(wire.find("\r\nConnection: close\r\n\r\n") != std::string::npos);
 }

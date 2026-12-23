@@ -53,12 +53,15 @@ def config_text(first_port, second_port, root, second_root):
         "\tlocation /upload { allow_methods POST; upload_store %s/uploads; }\n"
         "\tlocation /uploads { autoindex on; allow_methods GET HEAD POST "
         "DELETE; }\n"
+        "\tlocation /cgi-bin { cgi_ext .py; cgi_path .py %s; "
+        "allow_methods GET POST; }\n"
         "}\n"
         "server {\n"
         "\tlisten 127.0.0.1:%d;\n"
         "\troot %s;\n"
         "\tclient_max_body_size 4;\n"
-        "}\n" % (first_port, root, root, second_port, second_root)
+        "}\n" % (first_port, root, root, sys.executable, second_port,
+                 second_root)
     )
 
 
@@ -89,6 +92,49 @@ def write_fixtures(document_root):
               encoding="ascii") as handle:
         handle.write("alpha\n")
     os.mkdir(os.path.join(document_root, "uploads"))
+    cgi = os.path.join(document_root, "cgi-bin")
+    os.mkdir(cgi)
+    with open(os.path.join(cgi, "hello.py"), "w", encoding="ascii") as handle:
+        handle.write(
+            "import os, sys\n"
+            "print('Content-Type: text/plain')\n"
+            "print()\n"
+            "print('method=' + os.environ.get('REQUEST_METHOD', ''))\n"
+            "print('query=' + os.environ.get('QUERY_STRING', ''))\n"
+        )
+    with open(os.path.join(cgi, "echo.py"), "w", encoding="ascii") as handle:
+        handle.write(
+            "import os, sys\n"
+            "n = int(os.environ.get('CONTENT_LENGTH', '0'))\n"
+            "body = sys.stdin.buffer.read(n)\n"
+            "out = sys.stdout.buffer\n"
+            "out.write(b'Content-Type: application/octet-stream\\r\\n\\r\\n')\n"
+            "out.write(body)\n"
+        )
+    with open(os.path.join(cgi, "big.py"), "w", encoding="ascii") as handle:
+        handle.write(
+            "import sys\n"
+            "size = 1024 * 1024\n"
+            "out = sys.stdout.buffer\n"
+            "out.write(b'Content-Type: application/octet-stream\\r\\n\\r\\n')\n"
+            "out.write(b'x' * size)\n"
+        )
+    with open(os.path.join(cgi, "bad.py"), "w", encoding="ascii") as handle:
+        handle.write(
+            "print('this is not a header')\n"
+            "print()\n"
+            "print('body')\n"
+        )
+    with open(os.path.join(cgi, "redirect.py"), "w", encoding="ascii") as handle:
+        handle.write(
+            "print('Status: 302 Found')\n"
+            "print('Location: /')\n"
+            "print('Content-Type: text/plain')\n"
+            "print()\n"
+            "print('redirecting')\n"
+        )
+    with open(os.path.join(cgi, "loop.py"), "w", encoding="ascii") as handle:
+        handle.write("while True:\n    pass\n")
     with open(os.path.join(document_root, "big.bin"), "wb") as handle:
         handle.truncate(BIG_FILE_SIZE)
 
@@ -119,6 +165,8 @@ class Connection:
         status, headers = self.head()
         if head_only or 100 <= status < 200:
             return status, headers, b""
+        if headers.get(b"transfer-encoding", b"").lower() == b"chunked":
+            return status, headers, self.read_chunked()
         length = int(headers.get(b"content-length", b"0"))
         while len(self.buffer) < length:
             try:
@@ -129,6 +177,30 @@ class Connection:
         body = self.buffer[:length]
         self.buffer = self.buffer[length:]
         return status, headers, body
+
+    def read_line(self):
+        while b"\r\n" not in self.buffer:
+            self._fill()
+        line, _, self.buffer = self.buffer.partition(b"\r\n")
+        return line
+
+    def read_exact(self, count):
+        while len(self.buffer) < count:
+            self._fill()
+        data = self.buffer[:count]
+        self.buffer = self.buffer[count:]
+        return data
+
+    def read_chunked(self):
+        body = b""
+        while True:
+            size = int(self.read_line().split(b";")[0], 16)
+            if size == 0:
+                while self.read_line() != b"":
+                    pass
+                return body
+            body += self.read_exact(size)
+            expect(self.read_exact(2) == b"\r\n", "missing chunk terminator")
 
     def head(self):
         while b"\r\n\r\n" not in self.buffer:
@@ -570,6 +642,84 @@ class Suite:
         expect(gone.startswith(b"HTTP/1.1 404 Not Found\r\n"),
                "deleted file is still served")
 
+    def cgi_exchange(self, request):
+        connection = Connection(self.first_port)
+        try:
+            connection.send(request)
+            status, headers, body = connection.response()
+            connection.until_eof()
+            return status, headers, body
+        finally:
+            connection.close()
+
+    def test_cgi_get(self):
+        status, headers, body = self.cgi_exchange(
+            "GET /cgi-bin/hello.py?x=1 HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        expect(status == 200, "CGI GET status was %d" % status)
+        expect(headers.get(b"transfer-encoding") == b"chunked",
+               "CGI response is not chunked")
+        expect(b"method=GET" in body and b"query=x=1" in body,
+               "CGI environment did not reach the script: %r" % body)
+
+    def test_cgi_post_and_chunked(self):
+        status, headers, body = self.cgi_exchange(
+            "POST /cgi-bin/echo.py HTTP/1.1\r\nHost: test\r\n"
+            "Content-Type: text/plain\r\nContent-Length: 10\r\n"
+            "Connection: close\r\n\r\nround trip"
+        )
+        expect(status == 200, "CGI POST status was %d" % status)
+        expect(body == b"round trip", "CGI echoed %r" % body)
+
+        status, headers, body = self.cgi_exchange(
+            "POST /cgi-bin/echo.py HTTP/1.1\r\nHost: test\r\n"
+            "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+            "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
+        )
+        expect(status == 200, "chunked CGI POST status was %d" % status)
+        expect(body == b"hello world", "chunked CGI echoed %r" % body)
+
+    def test_cgi_large_output(self):
+        status, headers, body = self.cgi_exchange(
+            "GET /cgi-bin/big.py HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        expect(status == 200, "CGI large status was %d" % status)
+        expect(len(body) == 1024 * 1024,
+               "CGI large output was %d bytes" % len(body))
+
+    def test_cgi_malformed_is_502(self):
+        status, headers, body = self.cgi_exchange(
+            "GET /cgi-bin/bad.py HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        expect(status == 502, "malformed CGI status was %d" % status)
+
+    def test_cgi_redirect(self):
+        status, headers, body = self.cgi_exchange(
+            "GET /cgi-bin/redirect.py HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        expect(status == 302, "CGI redirect status was %d" % status)
+        expect(headers.get(b"location") == b"/", "CGI Location missing")
+
+    def test_cgi_timeout_and_reaping(self):
+        start = time.monotonic()
+        status, headers, body = self.cgi_exchange(
+            "GET /cgi-bin/loop.py HTTP/1.1\r\nHost: test\r\n"
+            "Connection: close\r\n\r\n"
+        )
+        elapsed = time.monotonic() - start
+        expect(status == 504, "CGI timeout status was %d" % status)
+        expect(elapsed < 10.0, "CGI timeout took %.1fs" % elapsed)
+        children = "/proc/%d/task/%d/children" % (self.process.pid,
+                                                  self.process.pid)
+        if os.path.exists(children):
+            with open(children, "r", encoding="ascii") as handle:
+                expect(handle.read().strip() == "",
+                       "CGI children were not reaped")
+
     def test_second_instance_on_a_taken_port_exits_1(self):
         completed = subprocess.run(
             [self.binary, self.config],
@@ -632,6 +782,12 @@ CASES = [
     "test_upload_filename_traversal_is_neutralised",
     "test_upload_conflict_and_concurrency",
     "test_delete_semantics",
+    "test_cgi_get",
+    "test_cgi_post_and_chunked",
+    "test_cgi_large_output",
+    "test_cgi_malformed_is_502",
+    "test_cgi_redirect",
+    "test_cgi_timeout_and_reaping",
     "test_second_instance_on_a_taken_port_exits_1",
     "test_descriptors_return_to_baseline",
     "test_sigterm_exits_cleanly",

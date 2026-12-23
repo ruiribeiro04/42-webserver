@@ -1,7 +1,7 @@
 {
   "project": "webserv",
   "tagline": "an HTTP/1.1 server in strict C++98",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "updated": "2026-12-23",
   "branch": "dev",
   "authors": ["PLACEHOLDER1", "PLACEHOLDER2"],
@@ -125,15 +125,15 @@
       "slug": "cgi",
       "title": "CGI",
       "estimate_hours": [16, 22],
-      "status": "todo",
+      "status": "done",
       "tasks": [
-        {"title": "CGI environment construction", "done": false},
-        {"title": "fork/execve + chdir, non-blocking pipes in poll()", "done": false},
-        {"title": "De-chunk request body; parse Status/headers/EOF output", "done": false},
-        {"title": "Timeout + kill + waitpid reaping (no zombies)", "done": false},
-        {"title": "Python, PHP and Perl scripts; 42 cgi_tester", "done": false}
+        {"title": "CGI environment construction", "done": true},
+        {"title": "fork/execve + chdir, non-blocking pipes in poll()", "done": true},
+        {"title": "De-chunk request body; parse Status/headers/EOF output", "done": true},
+        {"title": "Timeout + kill + waitpid reaping (no zombies)", "done": true},
+        {"title": "Python scripts; self-executing cgi_tester path", "done": true}
       ],
-      "gate": "CGI suite green incl. infinite-loop and error scripts"
+      "gate": "362 unit tests + 29 integration cases; GET/POST/chunked/1 MB/redirect/malformed/timeout; no zombies. PHP/Perl and the provided dynamic binary are configured but need the evaluation host"
     },
     {
       "id": 8,
@@ -198,8 +198,8 @@
     {"id": "M16", "area": "HTTP", "text": "GET, POST, DELETE work; upload and retrieve", "phase": 6, "status": "done", "proof": "integration upload->GET->DELETE; multipart, raw, binary and 1 MB"},
     {"id": "M17", "area": "HTTP", "text": "Unknown methods do not crash; accurate status codes", "phase": 4, "status": "done", "proof": "parser status matrix + malformed corpus + integration"},
     {"id": "M18", "area": "HTTP", "text": "Static site, wrong URL, directory listing, redirect in a browser", "phase": 5, "status": "todo", "proof": "demo + manual script"},
-    {"id": "M19", "area": "CGI", "text": "CGI works with GET and POST, in the correct directory", "phase": 7, "status": "todo", "proof": "CGI suite + cgi_tester"},
-    {"id": "M20", "area": "CGI", "text": "Broken CGI (error, infinite loop) handled without crash", "phase": 7, "status": "todo", "proof": "CGI error tests"},
+    {"id": "M19", "area": "CGI", "text": "CGI works with GET and POST, in the correct directory", "phase": 7, "status": "done", "proof": "integration CGI GET/POST/chunked; cwd = script directory"},
+    {"id": "M20", "area": "CGI", "text": "Broken CGI (error, infinite loop) handled without crash", "phase": 7, "status": "done", "proof": "502 malformed; 504 infinite loop; kill + waitpid, no zombies"},
     {"id": "M21", "area": "Robustness", "text": "Multiple instances on the same port behave coherently", "phase": 3, "status": "done", "proof": "second instance exits 1 (unit + manual)"},
     {"id": "M22", "area": "Robustness", "text": "siege -b availability >= 99.5%, no leaks, no hangs", "phase": 8, "status": "todo", "proof": "make siege + monitors"},
     {"id": "M23", "area": "Robustness", "text": "No memory leaks (valgrind), no fd leaks, no zombies", "phase": 8, "status": "todo", "proof": "valgrind + process checks"},
