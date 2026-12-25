@@ -88,7 +88,7 @@ diagrams, step-by-step traces, questions for the defence and exercises.
 - **CGI output is collected before answering.** The final size is known, so the
   answer is a normal one, and a script that fails can still become a 502. The
   price is memory, limited to 128 MB per script and shared fairly between
-  scripts: above 256 MB in total, only the oldest ones are read.
+  scripts: above 256 MB in total, only the oldest and the small ones are read.
 
 ## Resources
 
