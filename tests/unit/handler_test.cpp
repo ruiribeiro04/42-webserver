@@ -55,7 +55,15 @@ TEST(handler, a_missing_file_is_404)
 	CHECK_STATUS(handle(directory, makeRequest("GET", "/a.txt/"), ""), 404);
 }
 
-TEST(handler, an_unchanged_file_is_304)
+static int conditionalStatus(const TempDir &directory, const std::string &condition)
+{
+	Request request = makeRequest("GET", "/a.txt");
+
+	request.headers["if-none-match"] = condition;
+	return handle(directory, request, "").status;
+}
+
+TEST(handler, a_matching_etag_is_304_without_a_file)
 {
 	TempDir directory;
 	Request request = makeRequest("GET", "/a.txt");
@@ -64,11 +72,40 @@ TEST(handler, an_unchanged_file_is_304)
 
 	const std::string etag = header(handle(directory, request, ""), "ETag");
 
-	request.headers["if-none-match"] = "\"x\", W/" + etag;
-	CHECK_EQ(handle(directory, request, "").status, 304);
-	CHECK_EQ(handle(directory, request, "").filePath, "");
-	request.headers["if-none-match"] = "\"x\"";
-	CHECK_EQ(handle(directory, request, "").status, 200);
+	request.headers["if-none-match"] = etag;
+
+	const Response response = handle(directory, request, "");
+
+	CHECK_EQ(response.status, 304);
+	CHECK_EQ(response.filePath, "");
+	CHECK_EQ(header(response, "ETag"), etag);
+}
+
+TEST(handler, if_none_match_is_a_list_of_complete_etags)
+{
+	TempDir directory;
+
+	directory.addFile("a.txt", "hello");
+
+	const std::string etag = header(handle(directory, makeRequest("GET", "/a.txt"), ""), "ETag");
+
+	CHECK_EQ(conditionalStatus(directory, "\"x\" ,  " + etag + " "), 304);
+	CHECK_EQ(conditionalStatus(directory, "W/" + etag), 304);
+	CHECK_EQ(conditionalStatus(directory, "\"x\", \"y\""), 200);
+	CHECK_EQ(conditionalStatus(directory, ""), 200);
+	CHECK_EQ(conditionalStatus(directory, "\"x" + etag + "y\""), 200);
+	CHECK_EQ(conditionalStatus(directory, etag.substr(1, etag.size() - 2)), 200);
+}
+
+TEST(handler, a_star_matches_any_existing_file)
+{
+	TempDir directory;
+	Request request = makeRequest("GET", "/missing.txt");
+
+	directory.addFile("a.txt", "hello");
+	CHECK_EQ(conditionalStatus(directory, "*"), 304);
+	request.headers["if-none-match"] = "*";
+	CHECK_STATUS(handle(directory, request, ""), 404);
 }
 
 TEST(handler, directories)
@@ -148,6 +185,29 @@ TEST(handler, stores_a_plain_body)
 	CHECK_EQ(directory.read("store/a.bin"), binary);
 	CHECK_STATUS(handle(directory, makeRequest("POST", "/up/a.bin", "other"), settings), 409);
 	CHECK_EQ(directory.read("store/a.bin"), binary);
+}
+
+TEST(handler, an_upload_never_writes_through_a_link)
+{
+	TempDir directory;
+	const std::string settings =
+		"location /up { upload_store " + directory.addDirectory("store") + "; }";
+	const std::string outside = directory.path + "/outside.txt";
+
+	directory.addLink("store/link", outside);
+	CHECK_STATUS(handle(directory, makeRequest("POST", "/up/link", "x"), settings), 500);
+	CHECK(!fileExists(outside));
+}
+
+TEST(handler, a_link_is_served_and_deleted_as_a_file)
+{
+	TempDir directory;
+
+	directory.addFile("real.txt", "hello");
+	directory.addLink("link.txt", directory.path + "/real.txt");
+	CHECK_EQ(handle(directory, makeRequest("GET", "/link.txt"), "").fileSize, 5UL);
+	CHECK_EQ(handle(directory, makeRequest("DELETE", "/link.txt"), "").status, 204);
+	CHECK(fileExists(directory.path + "/real.txt"));
 }
 
 TEST(handler, invents_a_name_when_the_url_has_none)

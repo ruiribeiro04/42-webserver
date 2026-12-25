@@ -49,7 +49,7 @@ fclean: clean
 
 re: fclean all
 
-include tests/tests.mk
+-include tests/tests.mk
 
 .PHONY: all clean fclean re
 

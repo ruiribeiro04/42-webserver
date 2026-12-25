@@ -5,7 +5,12 @@
     python3 tests/integration.py ./webserv cgi          only names with "cgi"
     python3 tests/integration.py ./webserv --valgrind   run under valgrind
 
-Every function whose name starts with test_ is one test.
+Every function whose name starts with test_ is one test. Results:
+
+    PASS  the server did what the test expects
+    FAIL  it did not: a defect in the server
+    SKIP  an optional program is missing, so nothing was tested
+    ENV   this machine does not allow the check: nothing is known
 """
 
 import os
@@ -75,6 +80,11 @@ print(len(sys.stdin.buffer.read()))
 """,
     "deaf.py": "import os\nos.close(0)\nprint('A: b\\n\\nignored the body')",
     "big.py": "print('A: b\\n\\n' + 'x' * 5000000, end='')",
+    "exactly.py": """
+import os, sys
+size = int(os.environ['QUERY_STRING'])
+sys.stdout.write('A: b\\n\\n' + 'x' * (size - 6))
+""",
     "bad.py": "print('this is not a header\\n\\nbody')",
     "syntax.py": "def (:",
     "crash.py": "import os\nos.abort()",
@@ -102,7 +112,15 @@ print('Set-Cookie: visits=%d; HttpOnly\\n\\nvisits=%d' % (visits, visits))
 
 
 class Failure(Exception):
-    pass
+    """The server is wrong."""
+
+
+class Skip(Exception):
+    """An optional program is missing."""
+
+
+class EnvironmentProblem(Exception):
+    """This machine does not let the test look."""
 
 
 def check(condition, message=""):
@@ -113,6 +131,25 @@ def check(condition, message=""):
 def equal(actual, expected):
     check(actual == expected, "got %.120r, expected %.120r"
           % (actual, expected))
+
+
+def all_processes():
+    """Pairs (process, parent): from /proc, or from ps where it is missing."""
+    if not os.path.exists("/proc/self/stat"):
+        try:
+            output = subprocess.run(["ps", "-A", "-o", "pid=,ppid="],
+                                    capture_output=True, text=True, check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise EnvironmentProblem("no /proc and no ps: %s" % error)
+        return [line.split() for line in output.stdout.splitlines()]
+    pairs = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/stat" % pid) as handle:
+                pairs.append((pid, handle.read().rsplit(")", 1)[1].split()[1]))
+        except OSError:
+            pass
+    return pairs
 
 
 def free_port():
@@ -147,11 +184,14 @@ class Connection:
     def send(self, data):
         self.sock.sendall(data)
 
-    def fill(self):
-        chunk = self.sock.recv(65536)
+    def receive(self):
+        chunk = self.sock.recv(1 << 20)
         if not chunk:
             raise Failure("closed after %r" % self.data[:80])
-        self.data += chunk
+        return chunk
+
+    def fill(self):
+        self.data += self.receive()
 
     def response(self, head_only=False):
         while b"\r\n\r\n" not in self.data:
@@ -168,10 +208,11 @@ class Connection:
         length = int(dict(headers).get("content-length", 0))
         if head_only:
             length = 0
-        while len(self.data) < length:
-            self.fill()
-        body, self.data = self.data[:length], self.data[length:]
-        return Response(status, headers, body)
+        body = bytearray(self.data)
+        while len(body) < length:
+            body += self.receive()
+        self.data = bytes(body[length:])
+        return Response(status, headers, bytes(body[:length]))
 
     def chunked_body(self):
         body = b""
@@ -261,13 +302,16 @@ class Server:
                          % (target, headers, len(body))).encode() + body, port)
 
     def children(self):
-        path = "/proc/%d/task/%d/children" % (self.process.pid,
-                                              self.process.pid)
-        with open(path) as handle:
-            return handle.read().split()
+        """The scripts that are running or were not collected (zombies)."""
+        parent = str(self.process.pid)
+        return [pid for pid, its_parent in all_processes()
+                if its_parent == parent]
 
     def descriptors(self):
-        return len(os.listdir("/proc/%d/fd" % self.process.pid))
+        try:
+            return len(os.listdir("/proc/%d/fd" % self.process.pid))
+        except OSError as error:
+            raise EnvironmentProblem(error)
 
     def wait_until(self, condition, message):
         for _ in range(100):
@@ -360,6 +404,20 @@ def test_conditional_get(server):
     etag = server.get("/small.txt").header("etag")
     response = server.get("/small.txt", "If-None-Match: %s\r\n" % etag)
     equal((response.status, response.body), (304, b""))
+    equal(response.header("etag"), etag)
+    equal(response.header("content-length"), None)
+
+
+def test_conditional_get_with_a_star(server):
+    equal(server.get("/small.txt", "If-None-Match: *\r\n").status, 304)
+    equal(server.get("/", "If-None-Match: *\r\n").status, 304)
+    equal(server.get("/missing", "If-None-Match: *\r\n").status, 404)
+    with Connection(server.port) as connection:
+        connection.send(b"HEAD / HTTP/1.1\r\nHost: t\r\n"
+                        b"If-None-Match: *\r\n\r\n"
+                        b"GET /small.txt HTTP/1.1\r\nHost: t\r\n\r\n")
+        equal(connection.response().status, 304)
+        equal(connection.response().body, b"small payload")
 
 
 def test_keep_alive_and_close(server):
@@ -372,6 +430,16 @@ def test_keep_alive_and_close(server):
                         b"Connection: close\r\n\r\n")
         equal(connection.response().header("connection"), "close")
         check(connection.is_closed())
+
+
+def test_keep_alive_is_fast(server):
+    """Headers and file in two small send() cost 40 ms: TCP waits for an ACK."""
+    with Connection(server.port) as connection:
+        start = time.monotonic()
+        for _ in range(50):
+            connection.send(b"GET /small.txt HTTP/1.1\r\nHost: t\r\n\r\n")
+            equal(connection.response().body, b"small payload")
+        check(time.monotonic() - start < 1, "too slow for 50 small files")
 
 
 def test_a_404_keeps_the_connection(server):
@@ -700,16 +768,27 @@ def test_cgi_scripts_run_in_parallel(server):
     check(time.monotonic() - start < 5, "the scripts waited for each other")
 
 
+def test_cgi_output_limit(server):
+    """128 MB of output are accepted and one more byte is not."""
+    limit = 128 * 1024 * 1024
+    response = server.get("/cgi/exactly.py?%d" % limit)
+    equal((response.status, len(response.body)), (200, limit - 6))
+    equal(server.get("/cgi/exactly.py?%d" % (limit + 1)).status, 502)
+    equal(server.children(), [])
+
+
 def test_cgi_php(server):
-    if PHP:
-        response = server.get("/cgi/hello.php?x=7")
-        equal((response.header("x-language"), response.body),
-              ("php", b"php GET 7"))
+    if not PHP:
+        raise Skip("php-cgi is not installed")
+    response = server.get("/cgi/hello.php?x=7")
+    equal((response.header("x-language"), response.body),
+          ("php", b"php GET 7"))
 
 
 def test_cgi_perl(server):
-    if PERL:
-        equal(server.get("/cgi/hello.pl").body, b"perl GET")
+    if not PERL:
+        raise Skip("perl is not installed")
+    equal(server.get("/cgi/hello.pl").body, b"perl GET")
 
 
 def test_timeout_of_a_slow_request(server):
@@ -734,7 +813,7 @@ def test_second_server_on_the_same_port_fails(server):
 
 def test_bad_arguments_and_files(server):
     invalid = os.path.join(os.path.dirname(__file__), "../configs/invalid")
-    cases = [["a", "b"], ["/nonexistent"], ["/tmp"]]
+    cases = [["a", "b"], ["/nonexistent"], ["/tmp"], ["/dev/null"]]
     cases += [[os.path.join(invalid, name)] for name in os.listdir(invalid)]
     for arguments in cases:
         result = subprocess.run(server.command + arguments,
@@ -758,10 +837,11 @@ def test_zz2_sigterm_stops_everything(server):
     with Connection(server.port) as connection:
         connection.send(b"GET /cgi/sleep.py HTTP/1.1\r\nHost: t\r\n\r\n")
         server.wait_until(server.children, "the script did not start")
-        child = server.children()[0]
+        child = server.children()
         server.process.send_signal(signal.SIGTERM)
         equal(server.process.wait(timeout=30), 0)
-        check(not os.path.exists("/proc/" + child), "the script survived")
+        alive = [pid for pid, _ in all_processes()]
+        check(child[0] not in alive, "the script survived")
 
 
 def test_zz3_sigint_and_restart_on_the_same_port(server):
@@ -772,6 +852,29 @@ def test_zz3_sigint_and_restart_on_the_same_port(server):
         equal(server.get("/small.txt", CLOSE).status, 200)
         process.send_signal(signal.SIGINT)
         equal(process.wait(timeout=30), 0)
+
+
+def run_test(function, *arguments):
+    """Returns the result and, when it is not a success, the reason."""
+    try:
+        note = function(*arguments)
+        return "PASS", " (%s)" % note if note else ""
+    except Skip as reason:
+        return "SKIP", ": %s" % reason
+    except EnvironmentProblem as problem:
+        return "ENV", ": %s" % problem
+    except Exception as error:
+        return "FAIL", ": %s: %s" % (type(error).__name__, error)
+
+
+def summary(counts):
+    return "%(PASS)d passed, %(FAIL)d failed, %(SKIP)d skipped, " \
+           "%(ENV)d not checked on this machine" % counts
+
+
+def exit_status(counts):
+    """1: the server is wrong. 2: some checks were not possible here."""
+    return 1 if counts["FAIL"] else 2 if counts["ENV"] else 0
 
 
 def main():
@@ -787,17 +890,14 @@ def main():
         else:
             wanted = argument
     server = Server(command)
-    failed = 0
+    counts = {"PASS": 0, "FAIL": 0, "SKIP": 0, "ENV": 0}
     names = [name for name in globals() if name.startswith("test_")]
     names = [name for name in sorted(names, key=lambda n: n[:7] == "test_zz")
              if wanted in name]
     for name in names:
-        try:
-            globals()[name](server)
-            print("ok   " + name[5:])
-        except Exception as error:
-            failed += 1
-            print("FAIL %s: %s: %s" % (name[5:], type(error).__name__, error))
+        result, reason = run_test(globals()[name], server)
+        counts[result] += 1
+        print("%-4s %s%s" % (result, name[5:], reason))
         if server.process.poll() is not None and "test_zz" not in name:
             print("the server died, starting it again\n"
                   + open(server.log).read())
@@ -809,8 +909,8 @@ def main():
     if log:
         print("server log:\n" + log[-3000:])
     shutil.rmtree(server.directory, ignore_errors=True)
-    print("integration: %d passed, %d failed" % (len(names) - failed, failed))
-    sys.exit(1 if failed else 0)
+    print("integration: " + summary(counts))
+    sys.exit(exit_status(counts))
 
 
 if __name__ == "__main__":

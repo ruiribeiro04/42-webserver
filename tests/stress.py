@@ -1,26 +1,43 @@
 #!/usr/bin/env python3
 """Tries to break the server: random bytes, many slow clients, unreadable
-files, no free descriptors, and thousands of requests to find leaks.
+files, no free descriptors, failing system calls, scripts with a lot of output
+and thousands of requests to find leaks. Every test starts its own server.
 
-    python3 tests/stress.py ./webserv
+    python3 tests/stress.py ./webserv          run everything
+    python3 tests/stress.py ./webserv poll     only names with "poll"
 """
 
 import os
 import random
 import resource
+import shutil
 import subprocess
 import sys
 import time
 
-from integration import CLOSE, Connection, Server, check, equal
+from integration import (CLOSE, Connection, EnvironmentProblem, Failure, Server,
+                         Skip, check, equal, exit_status, run_test, summary)
 
 
-def memory(server):
-    with open("/proc/%d/status" % server.process.pid) as handle:
-        for line in handle:
-            if line.startswith("VmRSS:"):
-                return int(line.split()[1])
-    return 0
+def memory(server, field="VmRSS:"):
+    """In kB: VmRSS is the memory in use now, VmHWM the highest so far."""
+    try:
+        with open("/proc/%d/status" % server.process.pid) as handle:
+            for line in handle:
+                if line.startswith(field):
+                    return int(line.split()[1])
+    except OSError as error:
+        raise EnvironmentProblem(error)
+    raise EnvironmentProblem("no %s in /proc" % field)
+
+
+def cpu_seconds(server):
+    try:
+        with open("/proc/%d/stat" % server.process.pid) as handle:
+            fields = handle.read().rsplit(")", 1)[1].split()
+    except OSError as error:
+        raise EnvironmentProblem(error)
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
 def random_input(server):
@@ -78,18 +95,21 @@ def more_clients_than_the_limit(server):
 
 def permissions(server):
     if os.geteuid() == 0:
-        return "skipped: root can read everything"
+        raise Skip("root can read everything")
+    server.write("uploads/one", "")
     os.chmod(server.path("small.txt"), 0)
     os.chmod(server.path("uploads"), 0o500)
+    os.chmod(server.path("listing"), 0)
     try:
         equal(server.get("/small.txt").status, 403)
+        equal(server.get("/listing/").status, 403)
         equal(server.post("/uploads/x", b"x").status, 403)
         equal(server.ask(b"DELETE /uploads/one HTTP/1.1\r\nHost: x\r\n\r\n")
-              .status, 404)
+              .status, 403)
     finally:
         os.chmod(server.path("small.txt"), 0o644)
         os.chmod(server.path("uploads"), 0o755)
-    return ""
+        os.chmod(server.path("listing"), 0o755)
 
 
 def no_leaks(server):
@@ -112,15 +132,10 @@ def no_leaks(server):
 def no_free_descriptors(server):
     """With 40 descriptors, accept(), pipe() and open() all start to fail."""
     resource.prlimit(server.process.pid, resource.RLIMIT_NOFILE, (40, 40))
-    def cpu_seconds():
-        with open("/proc/%d/stat" % server.process.pid) as handle:
-            fields = handle.read().rsplit(")", 1)[1].split()
-        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
-
     idle = [Connection(server.port) for _ in range(60)]
-    before = cpu_seconds()
+    before = cpu_seconds(server)
     time.sleep(2)
-    check(cpu_seconds() - before < 0.5, "busy loop while accept() fails")
+    check(cpu_seconds(server) - before < 0.5, "busy loop while accept() fails")
     for connection in idle:
         connection.sock.close()
     clients = [Connection(server.port) for _ in range(60)]
@@ -132,23 +147,136 @@ def no_free_descriptors(server):
     equal(server.get("/small.txt").status, 200)
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    server = Server([os.path.abspath(sys.argv[1])])
-    failed = 0
-    for test in (random_input, slow_clients, more_clients_than_the_limit,
-                 permissions, no_leaks, no_free_descriptors):
+def stalled_body(server):
+    """A body that stops arriving is given up after 30 seconds."""
+    with Connection(server.port, timeout=40) as connection:
+        start = time.monotonic()
+        connection.send(b"POST /uploads/x HTTP/1.1\r\nHost: x\r\n"
+                        b"Content-Length: 10\r\n\r\nhalf")
+        equal(connection.response().status, 408)
+        check(28 < time.monotonic() - start < 33, "not after 30 seconds")
+    check(not os.path.exists(server.path("uploads/x")), "half a file")
+
+
+def poll_fails(server):
+    """poll() fails when it watches more descriptors than the limit."""
+    idle = [Connection(server.port) for _ in range(50)]
+    equal(server.get("/small.txt").status, 200)
+    resource.prlimit(server.process.pid, resource.RLIMIT_NOFILE, (20, 4096))
+    before = cpu_seconds(server)
+    time.sleep(1.5)
+    check(cpu_seconds(server) - before < 0.5, "busy loop while poll() fails")
+    equal(server.get("/small.txt").status, 200)
+    check(all(connection.is_closed() for connection in idle), "still open")
+
+
+def many_big_scripts(server):
+    """Slow readers must not make the server keep every output in memory."""
+    server.write("cgi/60mb.py", "print('A: b\\n\\n' + 'x' * 60000000, end='')")
+    clients = [Connection(server.port) for _ in range(30)]
+    for connection in clients:
+        connection.send(b"GET /cgi/60mb.py HTTP/1.1\r\nHost: x\r\n\r\n")
+    time.sleep(1)
+    results = []
+    for connection in clients:
+        response = connection.response()
+        results.append((response.status, len(response.body)))
+        connection.sock.close()
+    check((200, 60000000) in results, results)
+    check(all(status in (200, 504) for status, _ in results), results)
+    peak = memory(server, "VmHWM:") // 1024
+    check(peak < 1200, "the server used %d MB" % peak)
+    server.wait_until(lambda: memory(server) < 150000, "memory not released")
+    return "at most %d MB for 30 scripts of 60 MB" % peak
+
+
+def failed_system_calls(server):
+    """Makes one call fail at a time, with strace. Whatever the call, the
+    server either refuses to start or loses one request, never more."""
+    probe = ["strace", "-o", "/dev/null", "-e", "inject=socket:error=EIO", "true"]
+    if not shutil.which("strace"):
+        raise Skip("strace is not installed")
+    if subprocess.run(probe, capture_output=True).returncode != 0:
+        raise EnvironmentProblem("strace is not allowed to trace here")
+    cases = [(call, error, number) for call, error, last in
+             (("socket", "EMFILE", 2), ("setsockopt", "EPERM", 2),
+              ("bind", "EACCES", 2), ("listen", "EACCES", 2),
+              ("fcntl", "EPERM", 17), ("accept", "EMFILE", 3),
+              ("pipe", "EMFILE", 2), ("clone", "EAGAIN", 1),
+              ("poll", "EINTR", 6), ("poll", "ENOMEM", 6))
+             for number in range(1, last + 1)]
+    for call, error, number in cases:
+        name = "%s number %d fails with %s" % (call, number, error)
+        command = ["strace", "-D", "-qq", "-o", "/dev/null", "-e",
+                   "trace=" + call, "-e", "inject=%s:error=%s:when=%d"
+                   % (call, error, number)] + server.command
         try:
-            print("ok   %-28s %s" % (test.__name__, test(server) or ""))
-        except Exception as error:
-            failed += 1
-            print("FAIL %s: %r" % (test.__name__, error))
-    server.process.terminate()
-    equal(server.process.wait(), 0)
-    subprocess.run(["rm", "-rf", server.directory], check=False)
-    print("stress: %d failed" % failed)
-    sys.exit(1 if failed else 0)
+            noticed = check_recovery(command)
+            check(noticed or call != "fcntl", "nobody noticed")
+        except Exception as failure:
+            raise Failure("%s: %r" % (name, failure))
+    return "%d failures" % len(cases)
+
+
+def check_recovery(command):
+    """Returns True when the failure had a visible, limited consequence."""
+    noticed = False
+    try:
+        server = Server(command)
+    except Failure as refusal:
+        check("webserv: " in str(refusal), "no message: %r" % refusal)
+        return True
+    try:
+        for target in ("/small.txt", "/cgi/hello.py", "/cgi/hello.py"):
+            try:
+                status = server.get(target, CLOSE).status
+                check(status in (200, 500), status)
+                noticed = noticed or status == 500
+            except OSError:
+                noticed = True
+            except Failure as failure:
+                check("closed after" in str(failure), failure)
+                noticed = True
+        try:
+            equal(server.get("/cgi/hello.py", CLOSE).status, 200)
+        except OSError:
+            equal(server.process.wait(timeout=5), 1)
+            with open(server.log) as log:
+                check("webserv: poll: " in log.read(), "stopped in silence")
+            return True
+        server.wait_until(lambda: server.descriptors() == 5,
+                          "%d descriptors" % server.descriptors())
+        equal(server.children(), [])
+        with open(server.log) as log:
+            return noticed or "client refused" in log.read()
+    finally:
+        server.process.kill()
+        server.process.wait()
+        shutil.rmtree(server.directory, ignore_errors=True)
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        sys.exit(__doc__)
+    wanted = sys.argv[2] if len(sys.argv) == 3 else ""
+    counts = {"PASS": 0, "FAIL": 0, "SKIP": 0, "ENV": 0}
+    for test in (random_input, slow_clients, more_clients_than_the_limit,
+                 permissions, no_leaks, no_free_descriptors, stalled_body,
+                 poll_fails, many_big_scripts, failed_system_calls):
+        if wanted not in test.__name__:
+            continue
+        server = Server([os.path.abspath(sys.argv[1])])
+        result, reason = run_test(test, server)
+        counts[result] += 1
+        print("%-4s %s%s" % (result, test.__name__, reason))
+        server.process.terminate()
+        if server.process.wait() != 0:
+            counts["FAIL"] += 1
+            print("FAIL the server stopped with an error:\n"
+                  + open(server.log).read()[-1000:])
+        shutil.rmtree(server.directory, ignore_errors=True)
+    print("stress: " + summary(counts))
+    sys.exit(exit_status(counts))
 
 
 if __name__ == "__main__":

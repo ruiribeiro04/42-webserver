@@ -10,6 +10,7 @@
 #include <string>
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define CHECK_STATUS(expression, expected)                                                         \
 	do                                                                                             \
@@ -56,6 +57,12 @@ public:
 	{
 		mkdir((path + "/" + name).c_str(), 0755);
 		return path + "/" + name;
+	}
+
+	void addLink(const std::string &name, const std::string &target)
+	{
+		if (symlink(target.c_str(), (path + "/" + name).c_str()) != 0)
+			failTest(__FILE__, __LINE__, "cannot create a link");
 	}
 
 	std::string read(const std::string &name) const

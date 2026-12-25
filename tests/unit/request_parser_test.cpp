@@ -130,6 +130,9 @@ TEST(parser, host_rules)
 {
 	CHECK_STATUS(parse("GET / HTTP/1.1\r\n\r\n"), 400);
 	CHECK_STATUS(parse("GET / HTTP/1.1\r\nHost: a\r\nhost: a\r\n\r\n"), 400);
+	CHECK_STATUS(parse("GET / HTTP/1.1\r\nHost: a b\r\n\r\n"), 400);
+	CHECK_STATUS(parse("GET / HTTP/1.1\r\nHost: a/b\r\n\r\n"), 400);
+	CHECK_EQ(parse("GET / HTTP/1.1\r\nHost:\r\n\r\n").header("host"), "");
 	CHECK_EQ(parse("GET / HTTP/1.0\r\n\r\n").path, "/");
 }
 

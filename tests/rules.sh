@@ -29,13 +29,13 @@ report "$(comm -23 <(echo "$used") \
 
 report "$(grep -rnE '\bpoll\(' srcs --include=*.cpp | tail -n +2)" "exactly one call to poll()"
 
-report "$(grep -rnw errno srcs | grep -v 'srcs/network/Socket.cpp')" \
+report "$(grep -rnw errno srcs | grep -vE 'srcs/network/(Socket|Server).cpp')" \
 	"errno is never used after read, write, recv or send"
 
 report "$(grep -rnE '\b(recv|send|read|write)\(' srcs --include=*.cpp \
 	| grep -vE '[.:](read|write)\(' \
-	| grep -vE 'srcs/(network/(Client|ResponseSender)|cgi/CgiProcess).cpp')" \
-	"sockets, pipes and files are read and written in three files only"
+	| grep -vE 'srcs/(network/(Client|ResponseSender)|cgi/CgiProcess|http/Upload).cpp')" \
+	"read, write, recv and send are called in four files only"
 
 report "$(grep -rnw 'fork' srcs --include=*.cpp \
 	| grep -v 'srcs/cgi/CgiProcess.cpp')" "fork() only for CGI"
