@@ -21,8 +21,8 @@ static void openPipe(int &readEnd, int &writeEnd)
 		throw HttpError(500);
 	readEnd = ends[0];
 	writeEnd = ends[1];
-	setCloseOnExec(readEnd);
-	setCloseOnExec(writeEnd);
+	if (!setCloseOnExec(readEnd) || !setCloseOnExec(writeEnd))
+		throw HttpError(500);
 }
 
 static void closeFd(int &fd)
@@ -92,14 +92,14 @@ void CgiProcess::start(const std::string &interpreter, const std::string &script
 		std::exit(EXIT_FAILURE);
 	}
 	closeChildEnds();
-	setNonBlocking(_inputFd);
-	setNonBlocking(_outputFd);
 }
 
 void CgiProcess::openPipes()
 {
 	openPipe(_childInputFd, _inputFd);
 	openPipe(_outputFd, _childOutputFd);
+	if (!setNonBlocking(_inputFd) || !setNonBlocking(_outputFd))
+		throw HttpError(500);
 }
 
 void CgiProcess::closeChildEnds()
@@ -144,9 +144,14 @@ bool CgiProcess::readOutput()
 
 	if (count == 0)
 		return false;
-	if (count < 0 || _output.size() > MAX_OUTPUT_SIZE)
+	if (count < 0)
 		throw HttpError(502);
-	_output.append(buffer, static_cast<std::size_t>(count));
+
+	const std::size_t received = static_cast<std::size_t>(count);
+
+	if (received > MAX_OUTPUT_SIZE - _output.size())
+		throw HttpError(502);
+	_output.append(buffer, received);
 	return true;
 }
 

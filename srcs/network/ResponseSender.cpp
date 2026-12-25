@@ -33,15 +33,16 @@ void ResponseSender::addResponse(const Response &response, bool keepAlive, bool 
 	_buffer += response.statusLineAndHeaders(keepAlive);
 	if (withBody)
 		_buffer += response.body;
+	if (_fileRemaining > 0)
+		loadFileChunk();
 }
 
 void ResponseSender::openFile(const Response &response)
 {
 	closeFile();
 	_fileFd = open(response.filePath.c_str(), O_RDONLY);
-	if (_fileFd == -1)
+	if (_fileFd == -1 || !setCloseOnExec(_fileFd))
 		throw HttpError(500);
-	setCloseOnExec(_fileFd);
 	_fileRemaining = response.fileSize;
 }
 
@@ -56,6 +57,11 @@ void ResponseSender::closeFile()
 bool ResponseSender::hasPendingData() const
 {
 	return !_buffer.empty();
+}
+
+std::size_t ResponseSender::bufferedBytes() const
+{
+	return _buffer.size();
 }
 
 bool ResponseSender::sendSome(int socketFd)
@@ -84,7 +90,7 @@ void ResponseSender::loadFileChunk()
 
 	if (count <= 0)
 		throw std::runtime_error("a file became shorter while being sent");
-	_buffer.assign(chunk, static_cast<std::size_t>(count));
+	_buffer.append(chunk, static_cast<std::size_t>(count));
 	_fileRemaining -= static_cast<std::size_t>(count);
 	if (_fileRemaining == 0)
 		closeFile();

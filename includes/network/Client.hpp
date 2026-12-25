@@ -8,6 +8,7 @@
 #include "http/Response.hpp"
 #include "network/ResponseSender.hpp"
 
+#include <cstddef>
 #include <ctime>
 #include <string>
 
@@ -21,6 +22,7 @@ public:
 	int cgiInputFd() const;
 	int cgiOutputFd() const;
 	int wantedEvents() const;
+	std::size_t bufferedBytes() const;
 
 	void handleEvents(int fd, int events);
 	void checkTimeout(std::time_t now);

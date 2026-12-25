@@ -120,6 +120,6 @@ Response parseCgiOutput(const std::string &output)
 	if (response.status == NO_STATUS)
 		response.status = 200;
 	if (response.allowsBody())
-		response.body = output.substr(lineStart, bodySize);
+		response.body.assign(output, lineStart, bodySize);
 	return response;
 }

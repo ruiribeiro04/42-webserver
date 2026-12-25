@@ -3,8 +3,11 @@
 #include "network/Socket.hpp"
 #include "utils/Text.hpp"
 
+#include <cerrno>
 #include <csignal>
+#include <cstring>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 #include <netinet/in.h>
@@ -13,6 +16,7 @@
 
 static const std::size_t MAX_CLIENTS = 250;
 static const std::size_t MAX_DESCRIPTORS_PER_CLIENT = 3;
+static const std::size_t MAX_BUFFERED_BYTES = 256 * 1024 * 1024;
 static const int POLL_TIMEOUT_MS = 1000;
 static const int ACCEPT_PAUSE = 1;
 
@@ -84,8 +88,8 @@ void Server::run()
 	while (!g_stopRequested)
 	{
 		buildPollList();
-		waitForEvents();
-		dispatchEvents();
+		if (waitForEvents())
+			dispatchEvents();
 		checkTimeouts();
 		deleteClosedClients();
 	}
@@ -95,13 +99,17 @@ void Server::run()
 void Server::buildPollList()
 {
 	const int listenerEvents = canAccept() ? POLLIN : 0;
+	std::size_t bufferedBytes = 0;
 
 	_pollList.clear();
 	_pollOwners.clear();
 	for (std::size_t i = 0; i < _listeners.size(); ++i)
 		watch(_listeners[i].fd, listenerEvents, NULL);
 	for (std::size_t i = 0; i < _clients.size(); ++i)
-		watchClient(_clients[i]);
+	{
+		bufferedBytes += _clients[i]->bufferedBytes();
+		watchClient(_clients[i], bufferedBytes < MAX_BUFFERED_BYTES);
+	}
 }
 
 bool Server::canAccept() const
@@ -109,12 +117,12 @@ bool Server::canAccept() const
 	return _clients.size() < MAX_CLIENTS && std::time(NULL) >= _acceptPausedUntil;
 }
 
-void Server::watchClient(Client *client)
+void Server::watchClient(Client *client, bool canReadCgi)
 {
 	watch(client->socketFd(), client->wantedEvents(), client);
 	if (client->cgiInputFd() != -1)
 		watch(client->cgiInputFd(), POLLOUT, client);
-	if (client->cgiOutputFd() != -1)
+	if (client->cgiOutputFd() != -1 && canReadCgi)
 		watch(client->cgiOutputFd(), POLLIN, client);
 }
 
@@ -129,9 +137,24 @@ void Server::watch(int fd, int events, Client *client)
 	_pollOwners.push_back(client);
 }
 
-void Server::waitForEvents()
+bool Server::waitForEvents()
 {
-	poll(&_pollList[0], _pollList.size(), POLL_TIMEOUT_MS);
+	const int readyCount = poll(&_pollList[0], _pollList.size(), POLL_TIMEOUT_MS);
+
+	if (readyCount == -1 && errno != EINTR)
+		recoverFromPollError();
+	return readyCount > 0;
+}
+
+void Server::recoverFromPollError()
+{
+	const char *reason = std::strerror(errno);
+
+	if (_clients.empty())
+		throw std::runtime_error(std::string("poll: ") + reason);
+	std::cerr << "poll: " << reason << ", closing every client" << std::endl;
+	for (std::size_t i = 0; i < _clients.size(); ++i)
+		_clients[i]->markClosed();
 }
 
 void Server::dispatchEvents()
@@ -163,10 +186,10 @@ void Server::acceptClient(const ListeningSocket &listener)
 		_acceptPausedUntil = std::time(NULL) + ACCEPT_PAUSE;
 		return;
 	}
-	setNonBlocking(fd);
-	setCloseOnExec(fd);
 	try
 	{
+		if (!setNonBlocking(fd) || !setCloseOnExec(fd))
+			throw std::runtime_error("cannot configure the socket");
 		_clients.push_back(new Client(fd, *listener.config, addressToText(address), listener.port));
 	}
 	catch (const std::exception &error)

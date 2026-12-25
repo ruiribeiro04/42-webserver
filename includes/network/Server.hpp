@@ -35,11 +35,12 @@ private:
 	void reserveMemory();
 
 	void buildPollList();
-	void watchClient(Client *client);
+	void watchClient(Client *client, bool canReadCgi);
 	void watch(int fd, int events, Client *client);
 	bool canAccept() const;
 
-	void waitForEvents();
+	bool waitForEvents();
+	void recoverFromPollError();
 	void dispatchEvents();
 	void acceptClient(const ListeningSocket &listener);
 	void updateClient(Client &client, const struct pollfd &entry);

@@ -16,6 +16,7 @@ public:
 	void addResponse(const Response &response, bool keepAlive, bool withBody);
 
 	bool hasPendingData() const;
+	std::size_t bufferedBytes() const;
 	bool sendSome(int socketFd);
 
 private:

@@ -59,6 +59,11 @@ int Client::wantedEvents() const
 	return events;
 }
 
+std::size_t Client::bufferedBytes() const
+{
+	return _cgi.output().size() + _sender.bufferedBytes();
+}
+
 void Client::markClosed()
 {
 	_state = CLOSED;

@@ -12,14 +12,14 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-void setNonBlocking(int fd)
+bool setNonBlocking(int fd)
 {
-	fcntl(fd, F_SETFL, O_NONBLOCK);
+	return fcntl(fd, F_SETFL, O_NONBLOCK) != -1;
 }
 
-void setCloseOnExec(int fd)
+bool setCloseOnExec(int fd)
 {
-	fcntl(fd, F_SETFD, FD_CLOEXEC);
+	return fcntl(fd, F_SETFD, FD_CLOEXEC) != -1;
 }
 
 static struct addrinfo *resolve(const ListenAddress &address)
@@ -43,7 +43,8 @@ static bool startListening(int fd, const struct addrinfo &info)
 {
 	const int enabled = 1;
 
-	return setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled)) == 0 &&
+	return setNonBlocking(fd) && setCloseOnExec(fd) &&
+		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled)) == 0 &&
 		bind(fd, info.ai_addr, info.ai_addrlen) == 0 && listen(fd, SOMAXCONN) == 0;
 }
 
@@ -61,7 +62,5 @@ int openListeningSocket(const ListenAddress &address)
 			close(fd);
 		throw std::runtime_error("cannot listen on " + address.toString() + ": " + reason);
 	}
-	setNonBlocking(fd);
-	setCloseOnExec(fd);
 	return fd;
 }

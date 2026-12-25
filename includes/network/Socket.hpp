@@ -3,8 +3,8 @@
 
 #include "config/ServerConfig.hpp"
 
-void setNonBlocking(int fd);
-void setCloseOnExec(int fd);
+bool setNonBlocking(int fd);
+bool setCloseOnExec(int fd);
 int openListeningSocket(const ListenAddress &address);
 
 #endif
