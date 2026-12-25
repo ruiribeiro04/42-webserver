@@ -27,21 +27,6 @@ static bool isValidName(const std::string &name)
 		!hasControlCharacter(name);
 }
 
-static bool writeAll(int fd, const std::string &content)
-{
-	std::size_t written = 0;
-
-	while (written < content.size())
-	{
-		const ssize_t count = write(fd, content.data() + written, content.size() - written);
-
-		if (count <= 0)
-			return false;
-		written += static_cast<std::size_t>(count);
-	}
-	return true;
-}
-
 static void saveFile(const UploadedFile &file, const std::string &directory)
 {
 	const std::string path = joinPath(directory, file.name);
@@ -56,7 +41,9 @@ static void saveFile(const UploadedFile &file, const std::string &directory)
 	if (fd == -1)
 		throw HttpError(500);
 
-	const bool isComplete = writeAll(fd, file.content);
+	const std::string &content = file.content;
+	const ssize_t written = write(fd, content.data(), content.size());
+	const bool isComplete = (written == static_cast<ssize_t>(content.size()));
 
 	if (close(fd) != 0 || !isComplete)
 	{

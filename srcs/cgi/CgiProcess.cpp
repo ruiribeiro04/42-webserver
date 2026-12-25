@@ -149,7 +149,7 @@ bool CgiProcess::readOutput()
 
 	const std::size_t received = static_cast<std::size_t>(count);
 
-	if (received > MAX_OUTPUT_SIZE - _output.size())
+	if (_output.size() + received > MAX_OUTPUT_SIZE)
 		throw HttpError(502);
 	_output.append(buffer, received);
 	return true;

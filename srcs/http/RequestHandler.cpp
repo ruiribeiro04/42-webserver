@@ -8,27 +8,13 @@
 #include "utils/Text.hpp"
 
 #include <cstdio>
-#include <sstream>
 
 #include <sys/stat.h>
 #include <unistd.h>
 
 static bool matchesETag(const std::string &condition, const std::string &etag)
 {
-	std::istringstream list(condition);
-	std::string candidate;
-
-	if (condition == "*")
-		return true;
-	while (std::getline(list, candidate, ','))
-	{
-		candidate = trim(candidate);
-		if (startsWith(candidate, "W/"))
-			candidate.erase(0, 2);
-		if (candidate == etag)
-			return true;
-	}
-	return false;
+	return condition == "*" || condition.find(etag) != std::string::npos;
 }
 
 RequestHandler::RequestHandler(

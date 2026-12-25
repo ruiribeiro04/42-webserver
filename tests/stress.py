@@ -190,6 +190,20 @@ def many_big_scripts(server):
     return "at most %d MB for 30 scripts of 60 MB" % peak
 
 
+def small_scripts_never_wait(server):
+    """Three readers that stop reading hold more than the shared memory."""
+    readers = [Connection(server.port) for _ in range(3)]
+    for reader in reversed(readers):
+        reader.send(b"GET /cgi/exactly.py?100000000 HTTP/1.1\r\nHost: x\r\n\r\n")
+        reader.sock.recv(1)
+    check(memory(server) > 256000, "the memory is not full")
+    start = time.monotonic()
+    equal(server.get("/cgi/hello.py").status, 200)
+    check(time.monotonic() - start < 2, "a small script had to wait")
+    for reader in readers:
+        reader.sock.close()
+
+
 def failed_system_calls(server):
     """Makes one call fail at a time, with strace. Whatever the call, the
     server either refuses to start or loses one request, never more."""
@@ -262,7 +276,8 @@ def main():
     counts = {"PASS": 0, "FAIL": 0, "SKIP": 0, "ENV": 0}
     for test in (random_input, slow_clients, more_clients_than_the_limit,
                  permissions, no_leaks, no_free_descriptors, stalled_body,
-                 poll_fails, many_big_scripts, failed_system_calls):
+                 poll_fails, many_big_scripts, small_scripts_never_wait,
+                 failed_system_calls):
         if wanted not in test.__name__:
             continue
         server = Server([os.path.abspath(sys.argv[1])])

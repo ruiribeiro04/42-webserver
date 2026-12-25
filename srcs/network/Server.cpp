@@ -17,6 +17,7 @@
 static const std::size_t MAX_CLIENTS = 250;
 static const std::size_t MAX_DESCRIPTORS_PER_CLIENT = 3;
 static const std::size_t MAX_BUFFERED_BYTES = 256 * 1024 * 1024;
+static const std::size_t SMALL_RESPONSE = 1024 * 1024;
 static const int POLL_TIMEOUT_MS = 1000;
 static const int ACCEPT_PAUSE = 1;
 
@@ -107,8 +108,11 @@ void Server::buildPollList()
 		watch(_listeners[i].fd, listenerEvents, NULL);
 	for (std::size_t i = 0; i < _clients.size(); ++i)
 	{
-		bufferedBytes += _clients[i]->bufferedBytes();
-		watchClient(_clients[i], bufferedBytes < MAX_BUFFERED_BYTES);
+		const std::size_t clientBytes = _clients[i]->bufferedBytes();
+
+		bufferedBytes += clientBytes;
+		watchClient(
+			_clients[i], clientBytes < SMALL_RESPONSE || bufferedBytes < MAX_BUFFERED_BYTES);
 	}
 }
 
