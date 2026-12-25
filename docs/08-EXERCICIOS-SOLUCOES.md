@@ -176,3 +176,72 @@ começa: o filho tem só 0, 1 e 2, porque `dup2()` copiou os dois que interessam
 | d | `/../Makefile` passa a ser servido: qualquer ficheiro do disco fica acessível |
 | e | um cliente que se liga e ainda não enviou nada é desligado logo: o socket está pronto para escrever, `send()` de 0 bytes devolve 0 e isso conta como erro |
 | f | quase nada: apagar uma pasta passa de 409 para 403, porque `isRegularFile()` ainda a recusa. É uma verificação que existe só para dar o código certo |
+
+## 15
+
+a) 304. b) 304: é uma lista, e o `W/` não conta. c) 304: o ficheiro existe. d) 404: o
+`stat()` vem antes da etiqueta. e) 200: as aspas fazem parte da etiqueta. f) 200: a
+etiqueta tem de ser igual, não basta contê-la.
+
+## 16
+
+| | Quem fecha |
+|---|---|
+| a | `openListeningSocket()` fecha o socket e lança; `main()` apanha e `~Server()` fecha os que já estavam abertos |
+| b | os quatro números já são membros de `CgiProcess`: `sendError()` chama `stop()`, que os fecha |
+| c | igual ao anterior; `_pid` é -1, por isso `stop()` não chama `kill()` |
+| d | o `catch` de `acceptClient()`; o `Client` não chegou a existir, logo não há destrutor |
+
+## 17
+
+a) As somas são 90, 190, 260 e 265 MB. Lemos os dois primeiros.
+b) Ficam 100, 170 e 175 MB. Lemos os três.
+c) As somas são 5, 75, 175 e 265 MB: só o último espera. A ordem importa, porque cada
+um conta com os que chegaram antes.
+
+## 18
+
+a) `serveFile()` → `handle()` → `handleRequest()` → `parseInput()` →
+`receiveBytes()` → `handleSocket()` → apanhada em `Client::handleEvents()`.
+b) `loadFileChunk()` → `sendSome()` → `sendBytes()` → `handleSocket()` →
+`Client::handleEvents()`, que só apanha `HttpError` → apanhada em
+`Server::updateClient()`. A resposta já ia a meio, por isso só resta fechar.
+c) `openListeningSocket()` → `addListeningSocket()` → `openListeningSockets()` →
+apanhada em `main()`.
+
+## 19
+
+`/kapouet/readme.txt` abre `readme.txt` dentro do `root` dessa location, sem a
+palavra `kapouet`. O link mostra o conteúdo de `/etc/hostname`: `stat()` e `open()`
+seguem-no. O `DELETE` apaga só o link.
+
+## 20
+
+Com um só `listen`, o socket de escuta usa os dois primeiros (`O_NONBLOCK` e
+`FD_CLOEXEC`). O terceiro é o `O_NONBLOCK` do primeiro cliente: a ligação cai sem
+resposta e aparece `client refused: cannot configure the socket`. O segundo cliente
+é atendido normalmente.
+
+## 21
+
+```cpp
+TEST(handler, head_with_a_star_is_304)
+{
+	TempDir directory;
+	Request request = makeRequest("HEAD", "/a.txt");
+
+	directory.addFile("a.txt", "hello");
+	request.headers["if-none-match"] = "*";
+	CHECK_EQ(handle(directory, request, "").status, 304);
+}
+```
+
+Para o ver falhar, troca 304 por 200, ou tira o `if (condition == "*")` de
+`matchesETag()`.
+
+## 22
+
+Recomeçar o prazo de um cliente em `RUNNING_CGI` sempre que não o lemos. O problema:
+quem está à frente pode estar a receber muito devagar, com o prazo a recomeçar a
+cada envio. Os outros esperavam sem fim, e o enunciado diz que um pedido nunca pode
+ficar pendurado. Um 504 é uma resposta.

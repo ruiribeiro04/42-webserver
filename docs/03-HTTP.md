@@ -127,8 +127,63 @@ ficheiro de índice, se houver; senão listagem, se `autoindex on`; senão 403.
 **Ficheiros grandes.** `Response` só leva o **nome**. `ResponseSender` abre-o e
 envia 64 KB de cada vez, por isso um ficheiro de 1 GB não ocupa 1 GB.
 
-**ETag.** É uma etiqueta com o tamanho e a data do ficheiro. O browser devolve-a
-em `If-None-Match`; se for igual, respondemos 304 e não enviamos o corpo.
+## Não enviar outra vez o que o cliente já tem
+
+**O problema.** Uma página com vinte imagens é visitada todos os dias. As imagens
+não mudaram. Enviá-las de novo é desperdício.
+
+**A ideia.** Pensa num jornal na caixa do correio. Antes de imprimir outro, o
+carteiro pergunta: "qual é a data do que tens aí?". Se for o de hoje, não traz nada.
+A "data" chama-se `ETag`: uma etiqueta que muda quando o ficheiro muda.
+
+**No nosso projeto.** `serveFile()` cria-a com o tamanho e a data de modificação:
+`"659-1798169715"`. À primeira:
+
+```http
+GET /style.css HTTP/1.1
+Host: a
+
+HTTP/1.1 200 OK
+ETag: "659-1798169715"
+Content-Length: 659
+```
+
+À segunda, o browser mostra a etiqueta que tem:
+
+```http
+GET /style.css HTTP/1.1
+Host: a
+If-None-Match: "659-1798169715"
+
+HTTP/1.1 304 Not Modified
+ETag: "659-1798169715"
+```
+
+O 304 não tem corpo nem `Content-Length`: acaba na linha vazia.
+
+`matchesETag()` percebe as três formas do cabeçalho:
+
+| `If-None-Match` | O que pergunta | Resposta |
+|---|---|---|
+| `"659-1798169715"` | "é esta?" | 304 se for igual |
+| `"antiga", W/"659-1798169715"` | "é alguma destas?" | 304 se uma for igual |
+| `*` | "existe?" | 304 se o ficheiro existir |
+| `"outra"` | | 200, com o ficheiro |
+
+O `W/` quer dizer "equivalente, mas talvez não byte a byte". Para poupar um envio,
+isso chega, por isso tiramo-lo antes de comparar (RFC 9110, 13.1.2).
+
+**E se o ficheiro não existir?** 404, mesmo com `*`: o `stat()` vem primeiro.
+
+**Porque se compara a etiqueta inteira?** Procurar o texto com `find()` parecia
+funcionar, mas aceitava uma etiqueta diferente que contivesse a nossa lá dentro.
+
+> **Na defesa:** "O 304 quer dizer: o que tens serve, não te envio nada."
+
+## HEAD
+
+É o GET sem o corpo. Os cabeçalhos são os mesmos, incluindo o `Content-Length` do
+ficheiro que *seria* enviado. `sendResponse()` passa `withBody` a `false`.
 
 ## Uploads
 
@@ -149,7 +204,9 @@ conteúdo
 
 `parseMultipart()` corta o corpo pelo separador. `filesOfForm()` fica só com a
 última parte do nome, para `../../x` não sair da pasta. `saveFile()` recusa
-substituir um ficheiro (409).
+substituir um ficheiro (409) e cria-o com `O_CREAT | O_EXCL`: ou é um ficheiro novo,
+ou o `open()` falha. Assim, um link simbólico esquecido nessa pasta não leva os
+bytes do cliente para outro sítio.
 
 Um corpo que não seja `multipart` é guardado tal como está, com o nome que vem no
 URL, ou `upload_1`, `upload_2`, ... se o URL não tiver nome.

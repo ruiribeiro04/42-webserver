@@ -475,3 +475,159 @@ Não há resposta certa. Uma boa: enviar a saída do CGI aos poucos; suportar IP
 - **Erro comum:** Responder que está perfeito.
 - **A seguir:** Que testes escreverias antes?
 
+## Quando corre mal
+
+### 55. Porque verificas o que o `poll()` devolve?
+
+Se devolver -1, `revents` não diz nada de fiável. E se ignorarmos um erro a sério, o `poll()` volta logo e ficamos num ciclo a gastar CPU sem atender ninguém.
+
+- **Onde:** `Server::waitForEvents()`
+- **Erro comum:** Achar que 0 é um erro. É só um segundo sem novidades.
+- **A seguir:** Que quatro casos distingues?
+- **Mostra:** `make stress`, teste `poll_fails`
+
+### 56. Carregas em Ctrl-C com o servidor parado no `poll()`. O que acontece, por ordem?
+
+O sistema acorda o `poll()` para correr `requestStop()`. O `poll()` devolve -1 com `EINTR`, não se trata nenhum evento, e o `while` vê `g_stopRequested`.
+
+- **Onde:** `Server::run()`, `requestStop()`
+- **Erro comum:** Achar que `EINTR` é uma avaria.
+- **A seguir:** E se o sinal chegar entre o `while` e o `poll()`?
+- **Mostra:** Percurso 19.
+
+### 57. O `poll()` falhou mesmo. Porque fechas os clientes em vez de terminar?
+
+As causas reais são falta de memória ou descritores a mais, e as duas melhoram com uma lista mais curta. O servidor fica vivo. Sem clientes para fechar, não há nada a tentar: termina com uma mensagem.
+
+- **Onde:** `Server::recoverFromPollError()`
+- **Erro comum:** Dizer que nunca pode falhar. Baixar o limite de descritores chega.
+- **A seguir:** Porque não continuar simplesmente o ciclo?
+
+### 58. Podes usar `errno` depois do `poll()`? O enunciado não o proíbe?
+
+Proíbe-o depois de ler ou escrever. O `poll()` não lê nem escreve.
+
+- **Onde:** `tests/rules.sh`
+- **Erro comum:** Usar `errno` depois de `recv()` para ver se foi `EAGAIN`. Isso dá nota 0.
+- **A seguir:** Em que ficheiros aparece `errno`?
+- **Mostra:** `grep -rn errno srcs`
+
+### 59. O `fcntl()` falha num socket acabado de aceitar. Quem o fecha e o que vê o cliente?
+
+`acceptClient()` lança dentro do seu próprio `try`, e o `catch` fecha o socket. O cliente vê a ligação cair. Os outros não notam.
+
+- **Onde:** `Server::acceptClient()`
+- **Erro comum:** Deixar passar: um socket bloqueante podia parar todos.
+- **A seguir:** E se falhar no socket de escuta?
+- **Mostra:** Percurso 18.
+
+### 60. Que diferença há entre `O_NONBLOCK` e `FD_CLOEXEC`?
+
+O primeiro faz com que a operação volte logo. O segundo fecha o descritor quando o processo troca de programa.
+
+- **Onde:** `srcs/network/Socket.cpp`
+- **Erro comum:** Achar que são o mesmo tipo de opção. Um pertence ao que está aberto e é partilhado; o outro pertence ao número.
+- **A seguir:** Porque não tem o `stdout` do script nenhum dos dois?
+
+### 61. Um script escreve 200 MB. O que acontece?
+
+Lemos até aos 128 MB. O pedaço que os ultrapassaria não é guardado: 502, script morto, memória libertada.
+
+- **Onde:** `CgiProcess::readOutput()`
+- **Erro comum:** Verificar o limite depois de guardar. Passava sempre um pouco.
+- **A seguir:** Porque é uma subtração e não uma soma?
+- **Mostra:** `python3 tests/integration.py ./webserv output_limit`
+
+### 62. Trinta scripts escrevem 60 MB ao mesmo tempo. Porque não gastamos 1,8 GB?
+
+Cada volta soma o que os clientes têm guardado, do mais antigo para o mais novo. Passados os 256 MB, os seguintes não são lidos e ficam parados no `print()`.
+
+- **Onde:** `Server::buildPollList()`
+- **Erro comum:** Achar que os bytes se perdem. Ficam no pipe e no script.
+- **A seguir:** Porque não paramos todos quando o total passa do limite?
+- **Mostra:** `make stress`, teste `many_big_scripts`
+
+### 63. Porque tem o limite comum de ser maior do que o limite de um script?
+
+O cliente mais antigo só conta consigo próprio. Se pudesse encher a conta sozinho, deixava de ser lido e nunca acabava.
+
+- **Onde:** `MAX_BUFFERED_BYTES`, `MAX_OUTPUT_SIZE`
+- **Erro comum:** Achar que são o mesmo limite escrito duas vezes.
+- **A seguir:** O que verias se os trocasses?
+
+### 64. Um cliente fecha o browser a meio de um CGI. Quando damos por isso?
+
+Se a ligação se partir, logo. Se fechar normalmente, só quando tentarmos responder: no máximo 5 s depois.
+
+- **Onde:** `Client::wantedEvents()`, `Client::handleSocket()`
+- **Erro comum:** Dizer que o script fica a correr para sempre.
+- **A seguir:** Porque não vigiar `POLLIN` durante o CGI?
+- **Mostra:** Percurso 17.
+
+### 65. O processo filho terminou. Como sabemos?
+
+Não perguntamos pelo processo: o `read()` devolve 0 quando a última ponta de escrita fecha. Só depois chamamos `waitpid()`.
+
+- **Onde:** `CgiProcess::readOutput()`, `CgiProcess::stop()`
+- **Erro comum:** Achar que vem um sinal. `SIGCHLD` é ignorado por omissão.
+- **A seguir:** O que acontece se o script fechar o `stdout` e continuar?
+
+### 66. Porque pode um cliente receber 304 sem nunca ter enviado uma data?
+
+Enviou a etiqueta em `If-None-Match`, ou um `*`. O servidor compara-a com a do ficheiro.
+
+- **Onde:** `matchesETag()`
+- **Erro comum:** Achar que o servidor se lembra do que enviou. Não guarda nada: volta a calcular.
+- **A seguir:** O que muda a etiqueta?
+- **Mostra:** `curl -i -H 'If-None-Match: *' http://127.0.0.1:8080/`
+
+### 67. Porque não basta procurar a etiqueta com `find()`?
+
+Aceitava uma etiqueta diferente que contivesse a nossa. O cabeçalho é uma lista: separa-se pelas vírgulas e compara-se cada uma.
+
+- **Onde:** `matchesETag()`
+- **Erro comum:** Dizer que nunca acontece. Era assim, e um teste mostrou-o.
+- **A seguir:** Porque se tira o `W/`?
+
+### 68. Que diferença há entre um ficheiro normal e um link simbólico?
+
+O link só contém o caminho de outro ficheiro. `stat()` segue-o e descreve o destino, por isso não os distinguimos.
+
+- **Onde:** `isRegularFile()`
+- **Erro comum:** Achar que apagar um link apaga o destino.
+- **A seguir:** Que função os distinguia e porque não a usamos?
+- **Mostra:** `ln -s /etc/hostname www/files/link`
+
+### 69. Porque usa o upload `O_EXCL` se já verificámos que o ficheiro não existe?
+
+`fileExists()` segue os links: um link partido parece não existir, e escrever nele criava o destino. `O_CREAT | O_EXCL` só aceita criar um nome novo.
+
+- **Onde:** `saveFile()` em `srcs/http/Upload.cpp`
+- **Erro comum:** Achar que a verificação anterior passou a ser inútil. É ela que dá o 409.
+- **A seguir:** Quem podia ter criado esse link?
+- **Mostra:** Teste `an_upload_never_writes_through_a_link`
+
+### 70. Como se calcula um prazo e que precisão tem?
+
+`std::time(NULL)` mais os segundos. Conta segundos inteiros e o `poll()` pode dormir um: 5 s são entre 4 e 6.
+
+- **Onde:** `Client::restartTimer()`, `Client::checkTimeout()`
+- **Erro comum:** Dizer que há um temporizador por cada limite. Há um `_deadline` por cliente.
+- **A seguir:** O que acontece se acertarem o relógio do computador?
+
+### 71. Como sabes que não há fugas de descritores, processos ou memória?
+
+Por desenho: quem abre fecha no destrutor. Por testes: contamos `/proc/<pid>/fd` e os filhos antes e depois, com valgrind, e com 43 falhas provocadas.
+
+- **Onde:** `Client::~Client()`, `tests/stress.py`
+- **Erro comum:** Responder só "o valgrind não se queixa". Não vê tudo, por exemplo um descritor esquecido até ao fim.
+- **A seguir:** Que recurso não tem destrutor nosso?
+- **Mostra:** `make stress`
+
+### 72. Porque não usaste a arquitetura da primeira versão, que gastava menos memória?
+
+Enviava o CGI aos poucos, com cerca de 250 linhas só para isso. Preferimos menos código, com um teto conhecido.
+
+- **Onde:** [05](05-CGI.md)
+- **Erro comum:** Dizer que a nossa é melhor em tudo. Gasta mais memória.
+- **A seguir:** Em que caso escolhias a outra?

@@ -111,6 +111,70 @@ location /kapouet {
 > de uma `location` comporta-se como o `alias`, porque é isso que o enunciado
 > descreve.
 
+## URL e ficheiro são coisas diferentes
+
+Um **URL** é um nome que o cliente escreve. Um **caminho** é um sítio no disco. O
+cliente nunca vê o segundo, e nunca pode escolher um fora do `root`.
+
+Com esta configuração:
+
+```nginx
+server {
+	listen 8080;
+	root www;
+	location /files { autoindex on; }
+	location /kapouet { root /tmp/www; }
+	location /upload { allow_methods POST; upload_store www/uploads; }
+}
+```
+
+| Pedido | Location | Caminho | Resposta |
+|---|---|---|---|
+| `GET /` | as do `server` | `www/` → `www/index.html` | 200 |
+| `GET /a%20b.txt` | as do `server` | `www/a b.txt` | 200 |
+| `GET /files/x.txt` | `/files` | `www/files/x.txt` | 200 |
+| `GET /files` | `/files` | `www/files` é uma pasta | 301 para `/files/` |
+| `GET /files//./x.txt` | `/files` | `www/files/x.txt` | 200 |
+| `GET /kapouet/a/b` | `/kapouet` | `/tmp/www/a/b` | 200 |
+| `GET /files/../../etc/passwd` | nenhuma | nenhum | 400 |
+| `POST /upload/a.txt` | `/upload` | `www/uploads/a.txt` | 201 |
+
+`normalizePath()` limpa o URL (`//`, `.`) e recusa qualquer `..`. Só depois é que
+`filePathFor()` o junta ao `root`.
+
+### Que tipo de ficheiro é?
+
+Um caminho pode levar a coisas que não são um ficheiro normal. `stat()` diz o que é:
+
+| Tipo | GET | DELETE |
+|---|---|---|
+| ficheiro normal | 200; sem permissão, 403 | 204 |
+| pasta | índice, listagem ou 403 | 409 |
+| FIFO, dispositivo | 403 | 403 |
+| nada | 404 | 404 |
+
+Porque não abrir logo? Abrir um FIFO (um pipe com nome) fica à espera de que alguém
+escreva do outro lado, e o servidor parava.
+
+### Links simbólicos
+
+Um **link simbólico** é um ficheiro que só contém o caminho de outro. Quem o abre
+chega ao destino sem dar por isso.
+
+| Situação | O que fazemos | Porquê |
+|---|---|---|
+| GET de um link | seguimo-lo | quem o criou foi o dono do site, como no nginx |
+| DELETE de um link | apaga o link, nunca o destino | é assim que `std::remove()` funciona |
+| upload com o nome de um link | recusado | aí é o cliente que escolhe o nome |
+
+**A consequência:** um link para fora do `root` dá acesso ao que está lá fora. Um
+cliente não consegue criar links, mas um script CGI consegue. O conteúdo do `root`
+é, portanto, de confiança. Para os recusar no GET seria preciso `lstat()`, que não
+está na lista do enunciado.
+
+> **Na defesa:** "O cliente nunca sai do `root` pelo URL. Um link é uma decisão do
+> dono do site."
+
 ## Experimenta
 
 `configs/two-sites.conf` tem dois sites, três portas, a `location /kapouet` e um

@@ -82,3 +82,64 @@ compila e confirma.
 | d | `if (segment == "..") throw HttpError(400);` | `normalizePath()` |
 | e | `if (_sender.hasPendingData())` | `Client::wantedEvents()`, pedindo sempre `POLLOUT` |
 | f | o corpo de `deleteFile()` que verifica `isDirectory()` | `RequestHandler::deleteFile()` |
+
+## Falhas e limites
+
+**15. Prever um pedido condicional.** A etiqueta de `/style.css` é `"659-17"`. Que
+código dá cada um destes `If-None-Match`?
+
+| | Valor |
+|---|---|
+| a | `"659-17"` |
+| b | `"1-1", W/"659-17"` |
+| c | `*` |
+| d | `*`, mas pedindo `/nada.css` |
+| e | `659-17`, sem aspas |
+| f | `"x659-17"` |
+
+**16. Quem fecha?** Para cada falha, diz que função fecha o quê. Não corras nada.
+
+| | Falha |
+|---|---|
+| a | `bind()` devolve -1 |
+| b | `fcntl()` falha no segundo pipe de um CGI |
+| c | `fork()` devolve -1 |
+| d | `new Client` lança `std::bad_alloc` |
+
+**17. Fazer contas à memória.** Quatro clientes esperam por scripts e têm guardados,
+do mais antigo para o mais novo: 90 MB, 100 MB, 70 MB e 5 MB.
+
+a) Que scripts são lidos na próxima volta?
+b) O primeiro acaba e recebe a resposta toda. E agora?
+c) O que acontecia se a ordem fosse 5, 70, 100, 90?
+
+**18. Do throw ao catch.** Lista, por ordem, as funções que uma exceção atravessa em
+cada caso, e quem a apanha.
+
+a) `GET /nada.html`
+b) o ficheiro encolheu enquanto era enviado
+c) a porta 8080 está ocupada
+
+**19. URL ou caminho?** Com `configs/two-sites.conf`, diz que ficheiro é aberto por
+`GET /kapouet/readme.txt`. Depois cria em `www/files` um link simbólico para
+`/etc/hostname`, pede-o, e explica o que viste. No fim, apaga-o com `DELETE` numa
+location que o permita. O que aconteceu a `/etc/hostname`?
+
+**20. Provocar uma falha.** Com `strace` instalado, faz falhar o terceiro `fcntl()`
+do servidor:
+
+```sh
+strace -e trace=fcntl -e inject=fcntl:error=EPERM:when=3 ./webserv
+```
+
+A que descritor corresponde? Prevê o que verá o primeiro cliente, e o segundo.
+Confirma com `curl`.
+
+**21. Escrever um teste.** O servidor responde 304 a um `HEAD` com
+`If-None-Match: *`? Escreve o teste em `tests/unit/handler_test.cpp`. Antes de o
+correr, faz com que falhe de propósito, para teres a certeza de que testa alguma
+coisa.
+
+**22. Um limite teu.** Os scripts que esperam pela vez de ser lidos recebem 504 ao
+fim de 5 segundos. Que alteração lhes dava mais tempo sem mudar o limite dos
+outros? Que problema criavas?

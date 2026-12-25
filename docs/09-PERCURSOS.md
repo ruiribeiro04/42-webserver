@@ -1,6 +1,6 @@
 # Percursos
 
-Doze situações, seguidas função a função. Tapa os passos com a mão e tenta prever
+Dezanove situações, seguidas função a função. Tapa os passos com a mão e tenta prever
 o seguinte.
 
 Abreviaturas: **S** = `srcs/network/Server.cpp`, **C** = `srcs/network/Client.cpp`,
@@ -20,10 +20,10 @@ Abreviaturas: **S** = `srcs/network/Server.cpp`, **C** = `srcs/network/Client.cp
 | 6 | BR `read()` | 0 bytes esperados: completo |
 | 7 | C `handleRequest()` → RH | `_filePath` = `www/index.html`; `isCgi()` é falso |
 | 8 | RH `serveFile()` | `stat()`; `Response` 200 com `filePath` |
-| 9 | C `sendResponse()` → RS `addResponse()` | `open()`; cabeçalhos em `_buffer`; `SENDING_RESPONSE`, 60 s |
-| 10 | S `buildPollList()` | agora `wantedEvents()` devolve `POLLOUT` |
-| 11 | RS `sendSome()` | envia os cabeçalhos; `loadFileChunk()` põe o ficheiro em `_buffer` |
-| 12 | RS `sendSome()` | envia o ficheiro; já foi fechado por `closeFile()` |
+| 9 | C `sendResponse()` → RS `addResponse()` | `open()`; em `_buffer`, os cabeçalhos e os primeiros 64 KB do ficheiro; `SENDING_RESPONSE`, 60 s |
+| 10 | RS `loadFileChunk()` | o ficheiro coube todo: `closeFile()` |
+| 11 | S `buildPollList()` | agora `wantedEvents()` devolve `POLLOUT` |
+| 12 | RS `sendSome()` | um `send()` leva tudo; `_buffer` fica vazio |
 | 13 | C `finishResponse()` | keep-alive: `prepareNextRequest()`, de novo `READING_REQUEST` |
 
 O socket é do `Client`. O ficheiro é do `ResponseSender` e fecha no fim da
@@ -84,7 +84,7 @@ Um corpo malformado dá 400. O servidor continua.
 |---|---|---|
 | 1 | C `handleRequest()` | `isCgi()`: a extensão `.py` está em `cgiInterpreters` |
 | 2 | C `startCgi()` | o ficheiro existe; `buildCgiEnvironment()` |
-| 3 | CP `start()` | 2 pipes, `fork()`, `execve()` no filho; `RUNNING_CGI`, 5 s |
+| 3 | CP `start()` | 2 pipes configurados, `fork()`, `execve()` no filho; `RUNNING_CGI`, 5 s |
 | 4 | S `watchClient()` | mais duas entradas; o socket fica com `events` = 0 |
 | 5 | C `feedCgi()` → CP `writeInput()` | corpo vazio: fecha logo; o script vê o fim |
 | 6 | C `readCgi()` → CP `readOutput()` | `_output` cresce, um `read()` por evento |
@@ -153,8 +153,7 @@ A pede um ficheiro de 50 MB. B pede `/index.html`.
 | 1 | escuta, A(`POLLOUT`) | A: 64 KB |
 | 2 | escuta **pronto**, A(`POLLOUT`) | aceita B; A: 64 KB |
 | 3 | escuta, A(`POLLOUT`), B(`POLLIN`) | A: 64 KB; B: lê e prepara a resposta |
-| 4 | escuta, A(`POLLOUT`), B(`POLLOUT`) | A: 64 KB; B: cabeçalhos |
-| 5 | igual | A: 64 KB; B: ficheiro, terminou |
+| 4 | escuta, A(`POLLOUT`), B(`POLLOUT`) | A: 64 KB; B: cabeçalhos e ficheiro, terminou |
 
 B não espera que A acabe. Cada um tem o seu `_input`, `_state` e `_sender`.
 
@@ -168,3 +167,101 @@ B não espera que A acabe. Cada um tem o seu `_input`, `_state` e `_sender`.
 3. `_keepAlive` ainda é `false`: a resposta leva `Connection: close`.
 4. Depois de enviada: `shutdown(SHUT_WR)` e `WAITING_FOR_HANGUP`.
 5. O cliente desliga (`recv()` devolve 0), ou passam 2 s → fechado.
+
+## 13. GET condicional que dá 304
+
+`GET /style.css` com `If-None-Match: "659-17"`. Igual ao 1 até ao passo 7. Depois:
+
+| Passo | Função | Dados e donos |
+|---|---|---|
+| 1 | RH `serveFile()` | `stat()`: o ficheiro existe, tem 659 bytes e data 17 |
+| 2 | RH `matchesETag()` | separa o cabeçalho pelas vírgulas; uma é igual: `true` |
+| 3 | RH `serveFile()` | `Response(304)` com `ETag` e `Last-Modified`; **não** chama `setFile()` |
+| 4 | C `sendResponse()` → RS `addResponse()` | `fileSize` é 0: nada é aberto |
+| 5 | `Response::statusLineAndHeaders()` | `allowsBody()` é falso: sem `Content-Length` |
+| 6 | C `finishResponse()` | keep-alive: volta a `READING_REQUEST` |
+
+Nenhum descritor foi aberto além do socket.
+
+## 14. Acesso recusado a um ficheiro
+
+`GET /segredo.txt`, com `chmod 000`.
+
+1. RH `findFile()`: caminho `www/segredo.txt`.
+2. RH `serveFile()`: `stat()` funciona, porque só precisa de permissão na pasta. É um
+   ficheiro normal.
+3. `access(..., R_OK)` falha → `throw HttpError(403)`.
+4. C `handleEvents()` → `sendError(403)` → página de erro.
+
+O ficheiro nunca foi aberto: não há nada para fechar. Estado: `SENDING_RESPONSE`. Um
+FIFO seguia o mesmo caminho, mas parava no `S_ISREG()`.
+
+## 15. CGI que escreve demais
+
+Um script escreve sem parar.
+
+1. Percurso 6 até ao passo 6. `_output` cresce 64 KB de cada vez.
+2. CP `readOutput()`: `_output` tem 128 MB, chegam mais bytes.
+   `received > MAX_OUTPUT_SIZE - _output.size()` → `throw HttpError(502)`. Os novos
+   não são guardados.
+3. C `handleEvents()` apanha → `sendError(502)`.
+4. CP `stop()`: fecha os pipes, mata, recolhe, e `swap()` devolve os 128 MB.
+5. `sendResponse()` com a página de erro.
+
+Se a saída fosse de 128 MB certos, o `read()` seguinte dava 0 e a resposta era
+normal.
+
+## 16. Memória comum cheia
+
+A e B têm 100 MB cada, já em `SENDING_RESPONSE`, com leitores lentos. C está em
+`RUNNING_CGI` com 80 MB lidos. D acaba de lançar o seu script.
+
+1. S `buildPollList()`: as somas são 100, 200, 280 e 280 MB. C e D não são lidos.
+2. Os pipes de saída de C e D não entram na lista; os de entrada entram. O script de C
+   enche o pipe e para no `print()`.
+3. A recebe tudo: RS `sendSome()` esvazia `_buffer`.
+4. Volta seguinte: 0, 100, 180, 180 MB. C e D voltam a ser lidos.
+5. Se A demorasse mais de 5 s: C `checkTimeout()` → 504 para os clientes C e D.
+
+Ninguém marcou C como "parado": a decisão é tomada de novo em cada volta.
+
+## 17. Cliente que desaparece durante um CGI
+
+| Passo | Ligação partida (*reset*) | Fecho normal |
+|---|---|---|
+| 1 | `poll()` marca `POLLERR` ou `POLLHUP`, mesmo sem os pedirmos | nada: não pedimos `POLLIN` |
+| 2 | C `handleSocket()` → `markClosed()` | o script continua, até 5 s |
+| 3 | S `deleteClosedClients()` → `delete` | C `readCgi()` → `sendResponse()` |
+| 4 | `~CgiProcess()` → `stop()`: mata e recolhe | RS `sendSome()`: o primeiro `send()` pode funcionar, o seguinte falha → `markClosed()` |
+| 5 | `~Client()` fecha o socket | igual |
+
+Nos dois casos, o dono do processo é o `CgiProcess` dentro do `Client`. Apagar um
+apaga o outro.
+
+## 18. Um socket que não se deixa configurar
+
+| Passo | No arranque | Num cliente |
+|---|---|---|
+| 1 | `openListeningSocket()`: `socket()` dá 3 | S `acceptClient()`: `accept()` dá 7 |
+| 2 | `startListening()`: `setNonBlocking(3)` devolve `false`; não chega ao `bind()` | `setNonBlocking(7)` devolve `false` |
+| 3 | guarda o texto do erro, `freeaddrinfo()`, `close(3)` | `throw std::runtime_error` dentro do `try` |
+| 4 | `throw`, apanhado em `main()` | o `catch` logo abaixo: mensagem e `close(7)` |
+| 5 | `~Server()` fecha os outros sockets; exit 1 | o ciclo continua; os outros não notam |
+
+Em nenhum caso o número é fechado duas vezes: ainda não tinha sido entregue a
+nenhum objeto.
+
+## 19. Ctrl-C com um CGI a correr
+
+1. O processo dorme em S `waitForEvents()`.
+2. Chega `SIGINT`. O sistema acorda-o e corre `requestStop()`: `g_stopRequested` = 1.
+3. `poll()` devolve -1 com `EINTR`. Não é uma avaria: `waitForEvents()` devolve
+   `false` e `dispatchEvents()` não corre.
+4. `checkTimeouts()` e `deleteClosedClients()` correm como sempre.
+5. O `while` vê `g_stopRequested` e sai. Escreve `stopping`.
+6. `main()` chega ao fim do `try`: `~Server()` apaga cada `Client`. O `CgiProcess`
+   dentro dele mata e recolhe o script.
+7. Fecham-se os sockets de escuta. Exit 0.
+
+Se o sinal chegasse logo a seguir ao teste do `while`, o `poll()` dormia no máximo
+um segundo, e só depois o servidor saía.

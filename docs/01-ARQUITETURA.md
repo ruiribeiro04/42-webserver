@@ -3,6 +3,10 @@
 O programa é um processo com uma thread. Pergunta ao sistema que sockets e pipes
 estão prontos, dá um passo pequeno em cada um e volta a perguntar.
 
+É simples de propósito. Não há classes base, *factories* nem *callbacks*: há
+objetos que guardam dados e funções que se chamam umas às outras. Tens de o
+conseguir explicar de cor, e cada camada a mais era mais uma coisa para explicar.
+
 ## As peças
 
 | Peça | Trabalho | O que **não** faz |
@@ -43,8 +47,11 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[buildPollList] --> B[waitForEvents: poll]
-    B --> C[dispatchEvents]
-    C --> D[checkTimeouts]
+    B -->|"há eventos"| C[dispatchEvents]
+    B -->|"1 s sem nada, ou um sinal"| D[checkTimeouts]
+    B -->|"erro a sério"| P[recoverFromPollError]
+    P --> D
+    C --> D
     D --> E[deleteClosedClients]
     E --> A
     C -->|socket de escuta| F[acceptClient]
@@ -159,9 +166,30 @@ níveis: `Client::handleEvents()` responde com uma página de erro;
 `Server::updateClient()` apanha tudo o resto (por exemplo, falta de memória),
 fecha esse cliente e o servidor continua.
 
+```mermaid
+flowchart TD
+    A["throw HttpError(404)"] --> B["Client::handleEvents apanha"]
+    B --> C["sendError: página de erro"]
+    C -->|"outra exceção"| D["Server::updateClient apanha"]
+    E["std::bad_alloc, ficheiro que encolheu"] --> D
+    D --> F["dropClient: fecha só este cliente"]
+    G["erro no arranque, poll sem clientes"] --> H["main apanha: mensagem e exit 1"]
+```
+
+**Se o `poll()` falhar a sério, fecham-se todos os clientes.** Só há duas causas
+reais: falta de memória no sistema, ou mais descritores do que o limite. As duas
+melhoram com uma lista mais pequena. Sem clientes para fechar, o programa termina
+com uma mensagem. Ignorar o erro era pior: o `poll()` voltava logo e o servidor
+ficava a gastar CPU sem atender ninguém.
+
 **A saída do CGI é guardada toda antes de responder.** Assim sabe-se o tamanho,
 a resposta é normal, e um script que rebente a meio ainda dá um 502. O preço é
-memória, limitada a 128 MB, e o primeiro byte só sai no fim.
+memória, por isso há dois limites: 128 MB por script e uma conta comum de 256 MB
+em `buildPollList()`. O documento [05](05-CGI.md) tem os números.
+
+**Os links simbólicos são seguidos, exceto nos uploads.** Quem os cria é o dono do
+site, por isso são de confiança, como no nginx. Num upload é o cliente que escolhe
+o nome, por isso `saveFile()` só aceita criar um ficheiro novo.
 
 **Antes de fechar, espera-se pelo cliente** (`WAITING_FOR_HANGUP`). Se houver
 bytes recebidos e não lidos, `close()` envia um *reset* e o cliente pode perder a

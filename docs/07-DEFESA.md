@@ -70,6 +70,30 @@ o que aconteceria se ela não estivesse lá.
 53. Como acrescentavas *virtual hosts*?
 54. Que partes deste projeto mudarias primeiro, e porquê?
 
+## Quando corre mal
+
+Estas são sobre falhas e limites. São as que mais distinguem quem percebeu o código
+de quem o leu.
+
+55. Porque verificas o que o `poll()` devolve?
+56. Carregas em Ctrl-C com o servidor parado no `poll()`. O que acontece, por ordem?
+57. O `poll()` falhou mesmo. Porque fechas os clientes em vez de terminar?
+58. Podes usar `errno` depois do `poll()`? O enunciado não o proíbe?
+59. O `fcntl()` falha num socket acabado de aceitar. Quem o fecha e o que vê o cliente?
+60. Que diferença há entre `O_NONBLOCK` e `FD_CLOEXEC`?
+61. Um script escreve 200 MB. O que acontece?
+62. Trinta scripts escrevem 60 MB ao mesmo tempo. Porque não gastamos 1,8 GB?
+63. Porque tem o limite comum de ser maior do que o limite de um script?
+64. Um cliente fecha o browser a meio de um CGI. Quando damos por isso?
+65. O processo filho terminou. Como sabemos?
+66. Porque pode um cliente receber 304 sem nunca ter enviado uma data?
+67. Porque não basta procurar a etiqueta com `find()`?
+68. Que diferença há entre um ficheiro normal e um link simbólico?
+69. Porque usa o upload `O_EXCL` se já verificámos que o ficheiro não existe?
+70. Como se calcula um prazo e que precisão tem?
+71. Como sabes que não há fugas de descritores, processos ou memória?
+72. Porque não usaste a arquitetura da primeira versão, que gastava menos memória?
+
 ## Pedidos de alteração em direto
 
 O avaliador pode pedir uma pequena mudança. Treina com os

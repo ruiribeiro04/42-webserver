@@ -41,16 +41,19 @@ nunca volta.
 
 **`waitpid()`** recolhe o filho depois de ele morrer.
 
+**`kill()`** envia um sinal a um processo. Usamos `SIGKILL`, que não pode ser
+ignorado.
+
 ## CgiProcess::start()
 
 ```mermaid
 flowchart TD
-    A[openPipes: 4 descritores] --> B[fork]
+    A[openPipes: 4 descritores, já configurados] --> B[fork]
     B -->|filho| C[dup2 para 0 e 1]
     C --> D[chdir e execve]
     D -->|falhou| E[exit]
+    A -->|falhou| X[HttpError 500, stop fecha os que abriram]
     B -->|pai| F[closeChildEnds]
-    F --> G[setNonBlocking nas duas pontas do pai]
 ```
 
 ```
@@ -87,6 +90,90 @@ Os dois pipes entram na lista do `poll()`, ao lado dos sockets:
 Um pipe leva cerca de 64 KB. Se escrevêssemos o corpo todo e só depois lêssemos,
 um script que escreve antes de ler parava o par: nós à espera que ele lesse, ele
 à espera que nós lêssemos. Com o `poll()` a vigiar os dois, isso não acontece.
+
+## A memória
+
+**O problema.** Guardamos a saída toda antes de responder. Um script com 100 MB
+ocupa 100 MB. E vinte ao mesmo tempo?
+
+**A ideia.** Há dois limites, e respondem a perguntas diferentes:
+
+| Limite | Valor | Pergunta | Onde |
+|---|---|---|---|
+| `MAX_OUTPUT_SIZE` | 128 MB | quanto pode **um** script escrever? | `CgiProcess::readOutput()` |
+| `MAX_BUFFERED_BYTES` | 256 MB | quanto podem ocupar **todos juntos**? | `Server::buildPollList()` |
+
+**O primeiro limite** conta os bytes acabados de ler *antes* de os guardar:
+
+```cpp
+if (received > MAX_OUTPUT_SIZE - _output.size())
+	throw HttpError(502);
+_output.append(buffer, received);
+```
+
+Com 128 MB certos, passa. Com mais um byte, 502. A conta está escrita como
+subtração porque `_output.size()` nunca passa do máximo. O documento
+[06](06-CPP98.md) explica porque isso importa.
+
+**O segundo limite** não recusa ninguém. Limita-se a não ler:
+
+```cpp
+bufferedBytes += _clients[i]->bufferedBytes();
+watchClient(_clients[i], bufferedBytes < MAX_BUFFERED_BYTES);
+```
+
+A soma vai crescendo de cliente em cliente, do mais antigo para o mais novo:
+
+| Cliente | Tem guardado | Soma até aqui | Lemos o seu script? |
+|---|---|---|---|
+| 1 | 120 MB | 120 MB | sim |
+| 2 | 100 MB | 220 MB | sim |
+| 3 | 60 MB | 280 MB | não, espera |
+| 4 | 1 MB | 281 MB | não, espera |
+
+**O que acontece ao script que espera?** O pipe enche (cerca de 64 KB) e o `print()`
+dele fica parado. Nada se perde. Quando o cliente 1 receber a resposta, a soma
+desce e voltamos a ler. Se não descer dentro dos 5 segundos do CGI: 504.
+
+**Porque não usar o total?** Imagina vinte scripts com 13 MB cada: 260 MB. Se
+parássemos todos, nenhum acabava e nenhum libertava memória. Com a soma por ordem,
+o primeiro pode sempre avançar. Por isso o segundo limite tem de ser maior do que o
+primeiro.
+
+### Quanto ocupa de facto?
+
+Medido com `VmHWM`, o máximo que o processo ocupou:
+
+| Situação | Sem o limite comum | Agora |
+|---|---|---|
+| 1 script de 1 MB | 7 MB | 7 MB |
+| 1 script de 100 MB | 305 MB | 205 MB |
+| 10 de 50 MB, clientes lentos | 626 MB | cerca de 470 MB |
+| 40 de 60 MB, clientes lentos | 2344 MB e a crescer com o número de scripts | cerca de 950 MB |
+
+Porque é mais do que 256 MB? Os scripts em espera guardam o que já tinham, o mais
+antigo pode chegar aos 128 MB, e uma `std::string` que cresce tem por um momento a
+versão antiga e a nova. O que interessa é que deixa de crescer com o número de
+clientes.
+
+**O que não está nesta conta:** o corpo dos pedidos. Esse é limitado por
+`client_max_body_size`, que é escolhido por ti: 250 clientes com 1 MB são 250 MB.
+
+**Quando é libertada?** `stop()` esvazia `_output`, e `sendSome()` esvazia `_buffer`
+depois do último byte. Se o cliente desligar, o destrutor faz o mesmo.
+
+### Porque escolhemos isto
+
+| Opção | Memória | Preço |
+|---|---|---|
+| guardar tudo, com dois limites | até cerca de 1 GB nos piores testes | dez linhas |
+| limitar o número de scripts | depende de cada script | é preciso recusar pedidos pequenos ou criar uma fila |
+| enviar aos poucos (*streaming*) | 6 MB | cerca de 250 linhas na primeira versão do projeto: chunked, pausas, mais estados, e um script que falhe a meio já respondeu 200 |
+
+A terceira é a melhor para um servidor a sério. A primeira é a que consegues
+explicar inteira.
+
+> **Na defesa:** "Troquei memória por simplicidade, e pus um teto nessa troca."
 
 ## Variáveis de ambiente
 
@@ -132,8 +219,22 @@ Se nunca aparecer a linha vazia, o script rebentou: 502.
 | erro de sintaxe no script | igual: 502 |
 | ciclo infinito | 5 s, `SIGKILL`: 504 |
 | o script não lê o corpo | o `write()` falha, fecha-se a entrada, lê-se a resposta |
-| escreve sem parar | aos 128 MB: 502 |
+| escreve sem parar | passa dos 128 MB: 502 |
+| muitos scripts com muita saída | os mais novos esperam pela sua vez de ser lidos |
 | o cliente desliga | `delete client` → `~CgiProcess()` → `stop()` |
+
+### E se o cliente desligar a meio?
+
+Depende de como desliga:
+
+| O cliente | O `poll()` diz | O que fazemos |
+|---|---|---|
+| parte a ligação (*reset*) | `POLLERR` ou `POLLHUP` | `markClosed()`; o destrutor mata o script |
+| fecha normalmente | nada, porque não pedimos `POLLIN` durante o CGI | o script acaba, no máximo aos 5 s, e o envio falha |
+
+Podíamos pedir `POLLIN` e fechar quando `recv()` desse 0. Mas um cliente pode fechar
+só o lado do envio e ficar à espera da resposta. É o que faz
+`printf '...' | nc`, e ficava sem ela. Preferimos gastar até 5 segundos de um script.
 
 ## Zombies
 
