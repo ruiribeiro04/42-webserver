@@ -83,11 +83,12 @@ diagrams, step-by-step traces, questions for the defence and exercises.
   clients. Each `Client` owns its socket, its buffers, the file it is sending
   and its CGI process. Deleting a `Client` releases everything.
 - **One way to fail.** Any mistake in a request throws `HttpError(status)`,
-  which `Client::handleEvent()` turns into an error page. Any other exception
+  which `Client::handleEvents()` turns into an error page. Any other exception
   costs one connection, never the server.
 - **CGI output is collected before answering.** The final size is known, so the
   answer is a normal one, and a script that fails can still become a 502. The
-  price is memory, limited to 128 MB per script.
+  price is memory, limited to 128 MB per script and shared fairly between
+  scripts: above 256 MB in total, only the oldest ones are read.
 
 ## Resources
 
