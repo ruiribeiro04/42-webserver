@@ -147,6 +147,8 @@ void RequestParser::prepareBody()
 
 	if (_request.version == "HTTP/1.1" && !_request.hasHeader("host"))
 		throw HttpError(400);
+	if (_request.header("host").find_first_of(" \t/") != std::string::npos)
+		throw HttpError(400);
 	if (hasLength && hasEncoding)
 		throw HttpError(400);
 	if (hasEncoding && toLower(_request.header("transfer-encoding")) != "chunked")

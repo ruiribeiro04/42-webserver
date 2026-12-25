@@ -6,8 +6,8 @@
 #include "utils/Text.hpp"
 
 #include <cstdio>
-#include <fstream>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 static const std::size_t MAX_NAME_SIZE = 255;
@@ -27,6 +27,21 @@ static bool isValidName(const std::string &name)
 		!hasControlCharacter(name);
 }
 
+static bool writeAll(int fd, const std::string &content)
+{
+	std::size_t written = 0;
+
+	while (written < content.size())
+	{
+		const ssize_t count = write(fd, content.data() + written, content.size() - written);
+
+		if (count <= 0)
+			return false;
+		written += static_cast<std::size_t>(count);
+	}
+	return true;
+}
+
 static void saveFile(const UploadedFile &file, const std::string &directory)
 {
 	const std::string path = joinPath(directory, file.name);
@@ -36,11 +51,14 @@ static void saveFile(const UploadedFile &file, const std::string &directory)
 	if (fileExists(path))
 		throw HttpError(409);
 
-	std::ofstream output(path.c_str(), std::ios::binary);
+	const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
 
-	output.write(file.content.data(), static_cast<std::streamsize>(file.content.size()));
-	output.close();
-	if (!output)
+	if (fd == -1)
+		throw HttpError(500);
+
+	const bool isComplete = writeAll(fd, file.content);
+
+	if (close(fd) != 0 || !isComplete)
 	{
 		std::remove(path.c_str());
 		throw HttpError(500);

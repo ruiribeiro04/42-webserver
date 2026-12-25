@@ -8,9 +8,28 @@
 #include "utils/Text.hpp"
 
 #include <cstdio>
+#include <sstream>
 
 #include <sys/stat.h>
 #include <unistd.h>
+
+static bool matchesETag(const std::string &condition, const std::string &etag)
+{
+	std::istringstream list(condition);
+	std::string candidate;
+
+	if (condition == "*")
+		return true;
+	while (std::getline(list, candidate, ','))
+	{
+		candidate = trim(candidate);
+		if (startsWith(candidate, "W/"))
+			candidate.erase(0, 2);
+		if (candidate == etag)
+			return true;
+	}
+	return false;
+}
 
 RequestHandler::RequestHandler(
 	const Request &request, const ServerConfig &server, const Location &location)
@@ -124,7 +143,7 @@ Response RequestHandler::serveFile() const
 	const std::size_t size = static_cast<std::size_t>(info.st_size);
 	const std::size_t modified = static_cast<std::size_t>(info.st_mtime);
 	const std::string etag = "\"" + toString(size) + "-" + toString(modified) + "\"";
-	const bool clientHasIt = _request.header("if-none-match").find(etag) != std::string::npos;
+	const bool clientHasIt = matchesETag(_request.header("if-none-match"), etag);
 	Response response(clientHasIt ? 304 : 200);
 
 	response.addHeader("ETag", etag);
