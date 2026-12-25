@@ -18,7 +18,7 @@
             # C++98 toolchain
             gcc
             gnumake
-            # test harness (integration / stress / dashboard)
+            # test harness (integration / stress)
             python3
             # CGI interpreters: mandatory proof + bonus "multiple CGI"
             php
@@ -54,9 +54,8 @@
             printf '  %-10s %s\n' "nginx"    "$(nginx -v 2>&1)"
             echo
             echo "  build:      make"
-            echo "  unit tests: make test-fast"
-            echo "  full gate:  make check"
-            echo "  dashboard:  make dashboard"
+            echo "  tests:      make test"
+            echo "  others:     see tests/README.md"
           '';
         };
       });

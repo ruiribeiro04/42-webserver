@@ -7,8 +7,7 @@
   one attached to the defence; this file is a reading aid.
 - **Attachments referenced by the sheet:** `subject.pdf`, `tester`, `cgi_tester`.
 
-Where the sheet is stricter than the subject, the sheet wins (see
-"Differences worth noting" at the end).
+Where the sheet is stricter than the subject, the sheet wins.
 
 ---
 
@@ -163,20 +162,3 @@ Using telnet, curl and pre-prepared files, demonstrate:
 - [ ] **Cookies and sessions** — there is a functional session and cookie system
       on the web server.
 - [ ] **CGI** — the web server supports **multiple CGI systems**.
-
----
-
-## Differences worth noting (sheet vs subject v24.1)
-
-| Topic | Subject | Eval sheet (09.2026) | What we do |
-|---|---|---|---|
-| `errno` after I/O | "strictly forbidden to *adjust behaviour*" | "may be logged, not used to drive control flow"; reading until `EAGAIN` explicitly acceptable | One syscall per event, zero `errno` after I/O (stricter, unambiguous) |
-| Duplicate `interface:port` | not stated | must be a config error unless virtual hosts exist | validator rejects duplicates at startup |
-| Second instance on a taken port | not stated | behaviour must be coherent, no crash | clean bind error, message, exit 1 |
-| Synchronous file I/O | not stated | config/small static files must not stall the loop | bounded per-cycle reads, 50 MB concurrency test |
-| Return values of I/O | not stated | `-1` **and** `0` must both be handled | explicit `>0` / `0` / `<0` handling per call |
-| Memory leaks | not stated | leaks = flag | valgrind + ASan on every gate |
-| Siege | "stress test your server" | availability ≥ 99.5%, indefinite runs | `make siege` with RSS/fd monitoring |
-
-Also relevant from the sheet's attachments list: the school provides `tester`
-and `cgi_tester`, so they are **not** part of the repository.

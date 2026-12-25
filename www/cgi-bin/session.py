@@ -2,7 +2,7 @@
 """Cookie-backed session demo.
 
 The browser gets a `sid` cookie; the visit counter lives in a small file under
-www/uploads/sessions/. The server only has to forward `Cookie` to the script
+a private temporary directory. The server only has to forward `Cookie` to the script
 and `Set-Cookie` back, which the CGI environment already does.
 """
 
@@ -10,10 +10,10 @@ import html
 import os
 import re
 import secrets
-import sys
+import tempfile
 import time
 
-STORE = os.path.join("..", "uploads", "sessions")
+STORE = os.path.join(tempfile.gettempdir(), "webserv-sessions-%d" % os.getuid())
 
 
 def cookie_value(header, name):
@@ -38,7 +38,7 @@ def load(sid):
 
 
 def save(sid, visits):
-    os.makedirs(STORE, exist_ok=True)
+    os.makedirs(STORE, mode=0o700, exist_ok=True)
     with open(session_file(sid), "w", encoding="ascii") as handle:
         handle.write("%d %d\n" % (visits, int(time.time())))
 

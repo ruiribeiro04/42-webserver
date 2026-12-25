@@ -1,179 +1,69 @@
 #ifndef TEST_FRAMEWORK_HPP
-# define TEST_FRAMEWORK_HPP
+#define TEST_FRAMEWORK_HPP
 
-// Minimal, dependency-free unit-test framework for strict C++98.
-//
-// Design notes:
-//   - registration happens through a function-local static registry, so there
-//     is no static-initialisation-order problem across translation units;
-//   - a failing assertion throws TestAssertionFailure, which the runner
-//     catches;
-//   - macros are confined to tests/ (the project code prefers consts/methods);
-//   - no iostream state is mutated globally by tests.
-
-# include <cstddef>
-# include <exception>
-# include <sstream>
-# include <string>
-# include <vector>
-
-class TestAssertionFailure : public std::exception
-{
-public:
-	explicit TestAssertionFailure(const std::string &message)
-		: _message(message)
-	{
-	}
-
-	virtual ~TestAssertionFailure(void) throw()
-	{
-	}
-
-	virtual const char *what(void) const throw()
-	{
-		return (_message.c_str());
-	}
-
-private:
-	TestAssertionFailure(void);
-	std::string	_message;
-};
+#include <cstddef>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 struct TestCase
 {
-	std::string	name;
-	void		(*function)(void);
-
-	TestCase(void) : name(), function(NULL)
-	{
-	}
-
-	TestCase(const std::string &testName, void (*testFunction)(void))
-		: name(testName), function(testFunction)
-	{
-	}
-
-	TestCase(const TestCase &other)
-		: name(other.name), function(other.function)
-	{
-	}
-
-	TestCase &operator=(const TestCase &other)
-	{
-		if (this != &other)
-		{
-			name = other.name;
-			function = other.function;
-		}
-		return (*this);
-	}
-
-	~TestCase(void)
-	{
-	}
-
-	void	run(void) const
-	{
-		function();
-	}
+	std::string name;
+	void (*function)();
 };
 
-inline std::vector<TestCase>	&testRegistry(void)
+inline std::vector<TestCase> &testRegistry()
 {
-	static std::vector<TestCase>	tests;
+	static std::vector<TestCase> cases;
 
-	return (tests);
+	return cases;
 }
 
-class TestRegistrar
+struct TestRegistrar
 {
-public:
 	TestRegistrar(const std::string &name, void (*function)(void))
 	{
-		testRegistry().push_back(TestCase(name, function));
-	}
+		TestCase test;
 
-private:
-	TestRegistrar(void);
-	TestRegistrar(const TestRegistrar &other);
-	TestRegistrar &operator=(const TestRegistrar &other);
+		test.name = name;
+		test.function = function;
+		testRegistry().push_back(test);
+	}
 };
 
-template <typename T>
-inline std::string	testToString(const T &value)
+inline void failTest(const char *file, int line, const std::string &message)
 {
-	std::ostringstream	out;
+	std::ostringstream text;
 
-	out << value;
-	return (out.str());
+	text << file << ":" << line << ": " << message;
+	throw std::runtime_error(text.str());
 }
 
-// Throws a TestAssertionFailure annotated with file and line. Implemented as
-// a function so the macros below never declare a local stream that could
-// shadow a caller's variable.
-inline void	testFailAt(const std::string &message, const char *file, int line)
+template <typename Actual, typename Expected>
+void checkEqual(const Actual &actual, const Expected &expected, const char *file, int line)
 {
-	std::ostringstream	out;
+	if (!(actual == expected))
+	{
+		std::ostringstream text;
 
-	out << file << ":" << line << ": " << message;
-	throw TestAssertionFailure(out.str());
+		text << "got [" << actual << "], expected [" << expected << "]";
+		failTest(file, line, text.str());
+	}
 }
 
-# define CHECK(condition) \
-	do \
-	{ \
-		if (!(condition)) \
-		{ \
-			testFailAt("check failed: " #condition, __FILE__, __LINE__); \
-		} \
-	} \
-	while (false)
+#define TEST(suite, name)                                                                          \
+	static void test_##suite##_##name();                                                           \
+	static TestRegistrar registrar_##suite##_##name(#suite "." #name, test_##suite##_##name);      \
+	static void test_##suite##_##name()
 
-# define REQUIRE(condition) CHECK(condition)
+#define CHECK(condition)                                                                           \
+	do                                                                                             \
+	{                                                                                              \
+		if (!(condition))                                                                          \
+			failTest(__FILE__, __LINE__, "false: " #condition);                                    \
+	} while (false)
 
-# define CHECK_EQ(left, right) \
-	do \
-	{ \
-		if (!((left) == (right))) \
-		{ \
-			std::ostringstream	test_detail; \
-			test_detail << "check failed: " #left " == " #right \
-				<< " (left: " << testToString(left) \
-				<< ", right: " << testToString(right) << ")"; \
-			testFailAt(test_detail.str(), __FILE__, __LINE__); \
-		} \
-	} \
-	while (false)
-
-# define CHECK_THROWS(expression, exception_type) \
-	do \
-	{ \
-		bool	test_caught = false; \
-		try \
-		{ \
-			(void)(expression); \
-		} \
-		catch (const exception_type &) \
-		{ \
-			test_caught = true; \
-		} \
-		catch (...) \
-		{ \
-			testFailAt("wrong exception type from: " #expression, \
-				__FILE__, __LINE__); \
-		} \
-		if (!test_caught) \
-		{ \
-			testFailAt("no exception thrown by: " #expression, \
-				__FILE__, __LINE__); \
-		} \
-	} \
-	while (false)
-
-# define TEST(suite, name) \
-	static void	test_##suite##_##name(void); \
-	static TestRegistrar	test_registrar_##suite##_##name( \
-		#suite "." #name, &test_##suite##_##name); \
-	static void	test_##suite##_##name(void)
+#define CHECK_EQ(actual, expected) checkEqual((actual), (expected), __FILE__, __LINE__)
 
 #endif

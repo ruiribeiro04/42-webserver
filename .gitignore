@@ -77,8 +77,6 @@ __pycache__/
 /webserv
 /build/
 /build-*/
-/reports/
-/tests/tmp/
 
 # Nix / direnv
 /.direnv/
