@@ -87,7 +87,7 @@ Não existe; existe mas não com esse método; falhou do nosso lado.
 
 ### 10. Como escolhe o servidor entre dois sites?
 
-Pela porta. Cada socket de escuta sabe a que `ServerConfig` pertence.
+Pelo endereço e porta a que o cliente se ligou. Cada socket de escuta sabe a que `ServerConfig` pertence.
 
 - **Onde:** `ListeningSocket::config`, `Server::acceptClient()`
 - **Erro comum:** Achar que é pelo cabeçalho `Host`. Isso seriam *virtual hosts*, que não temos.
@@ -382,7 +382,7 @@ O script escreve 1 MB antes de ler; nós escrevemos 1 MB antes de ler. Os dois p
 - **A seguir:** Que teste cobre isto?
 - **Mostra:** `tests/integration.py`, `cgi_that_writes_before_reading`
 
-### 44. Porque aceita o `HEAD_TIMEOUT` um prazo fixo e o `BODY_TIMEOUT` recomeça?
+### 44. Porque é que o `HEAD_TIMEOUT` é um prazo fixo e o `BODY_TIMEOUT` recomeça?
 
 Um cabeçalho é pequeno: quem demora mais de 10 s está a atacar. Um corpo de 1 GB pode demorar minutos e estar a correr bem.
 
@@ -397,7 +397,7 @@ Um cabeçalho é pequeno: quem demora mais de 10 s está a atacar. Um corpo de 1
 - **Onde:** `Server::reserveMemory()`
 - **Erro comum:** Achar que o programa termina. Só se ninguém apanhasse a exceção.
 - **A seguir:** Porque não pode `push_back()` falhar ali?
-- **Mostra:** `ulimit -v 200000; ./webserv`
+- **Mostra:** `ulimit -v 200000; ./webserv`, e depois pede um script com muita saída
 
 ### 46. O que é request smuggling e como o evitas?
 
@@ -534,13 +534,13 @@ O primeiro faz com que a operação volte logo. O segundo fecha o descritor quan
 Lemos até aos 128 MB. O pedaço que os ultrapassaria não é guardado: 502, script morto, memória libertada.
 
 - **Onde:** `CgiProcess::readOutput()`
-- **Erro comum:** Verificar o limite depois de guardar. Passava sempre um pouco.
-- **A seguir:** Porque é uma subtração e não uma soma?
+- **Erro comum:** Achar que o cliente recebe os primeiros 128 MB. Não recebe nada deles.
+- **A seguir:** Porque se verifica antes de guardar?
 - **Mostra:** `python3 tests/integration.py ./webserv output_limit`
 
 ### 62. Trinta scripts escrevem 60 MB ao mesmo tempo. Porque não gastamos 1,8 GB?
 
-Cada volta soma o que os clientes têm guardado, do mais antigo para o mais novo. Passados os 256 MB, os seguintes não são lidos e ficam parados no `print()`.
+Cada volta soma o que os clientes têm guardado, do mais antigo para o mais novo. Passados os 256 MB, os seguintes não são lidos e ficam parados no `print()`. Só os que têm menos de 1 MB passam sempre.
 
 - **Onde:** `Server::buildPollList()`
 - **Erro comum:** Achar que os bytes se perdem. Ficam no pipe e no script.
@@ -581,13 +581,13 @@ Enviou a etiqueta em `If-None-Match`, ou um `*`. O servidor compara-a com a do f
 - **A seguir:** O que muda a etiqueta?
 - **Mostra:** `curl -i -H 'If-None-Match: *' http://127.0.0.1:8080/`
 
-### 67. Porque não basta procurar a etiqueta com `find()`?
+### 67. Porque é que basta procurar a etiqueta com `find()`, se o cabeçalho pode ser uma lista?
 
-Aceitava uma etiqueta diferente que contivesse a nossa. O cabeçalho é uma lista: separa-se pelas vírgulas e compara-se cada uma.
+As aspas fazem parte da etiqueta e não podem aparecer dentro de outra. Se a nossa, com as duas aspas, está no texto, é uma das etiquetas da lista.
 
 - **Onde:** `matchesETag()`
-- **Erro comum:** Dizer que nunca acontece. Era assim, e um teste mostrou-o.
-- **A seguir:** Porque se tira o `W/`?
+- **Erro comum:** Esquecer o `*`, que quer dizer "qualquer versão, desde que exista".
+- **A seguir:** O que acontece ao `W/`?
 
 ### 68. Que diferença há entre um ficheiro normal e um link simbólico?
 

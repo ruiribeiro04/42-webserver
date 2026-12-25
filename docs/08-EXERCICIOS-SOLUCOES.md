@@ -33,10 +33,10 @@ comportamento indefinido: provavelmente um *segmentation fault*.
 ## 4
 
 É do `RequestParser`, dentro do `Client`, e o `RequestHandler` só vive durante
-`handleRequest()`. Exemplo de erro: guardar o `RequestHandler` num membro de
-`Client` e usá-lo depois de `_parser.reset()`. O endereço ainda existia, mas o
-conteúdo já não. Pior: construí-lo com `Request()`, um temporário destruído no fim
-da linha.
+`handleRequest()`. Exemplo de erro: construí-lo com
+`Request()`, um temporário destruído no fim da linha. Repara que guardá-lo e usá-lo
+depois de `_parser.reset()` é outro problema: a referência continua válida, mas o
+pedido já está vazio.
 
 ## 5
 
@@ -119,6 +119,7 @@ A herança do `server` não precisa de código: a `location` começa como uma c�
 1. `isImplementedMethod()`: acrescentar `|| method == "OPTIONS"`.
 2. `RequestHandler::isCgi()`: excluir também `OPTIONS`.
 3. Separar de `refuseMethod()` uma função `allowedMethods()`, que devolve a lista.
+   Declarar essa e `describeMethods()` em `RequestHandler.hpp`.
 4. Em `handle()`, a seguir ao 405:
 
 ```cpp
@@ -148,6 +149,8 @@ if (files.size() > MAX_FILES)
 	throw HttpError(413);
 ```
 
+com `static const std::size_t MAX_FILES = 5;` no início de `Upload.cpp`.
+
 413 (*Content Too Large*) é o mais próximo. 400 também se defende. O importante é
 verificar **antes** de guardar o primeiro ficheiro.
 
@@ -171,7 +174,7 @@ começa: o filho tem só 0, 1 e 2, porque `dup2()` copiou os dois que interessam
 | | O que muda |
 |---|---|
 | a | `read()` nunca devolve 0, porque o pai ainda tem a ponta de escrita. Todos os CGI dão 504 |
-| b | quase sempre nada, e é isso que o torna perigoso: só se nota se o outro lado fechar entre o `poll()` e a escrita. Nesse instante, `SIGPIPE` mata o servidor. Consegues provocá-lo com `kill -STOP` no servidor enquanto o script lê 64 KB e fecha o `stdin` |
+| b | se um script ler só parte de um corpo grande e fechar o `stdin`, a escrita seguinte gera `SIGPIPE` e o servidor morre |
 | c | com dois pedidos no mesmo envio, o segundo só tem resposta ao fim de 10 s, e é um 408 |
 | d | `/../Makefile` passa a ser servido: qualquer ficheiro do disco fica acessível |
 | e | um cliente que se liga e ainda não enviou nada é desligado logo: o socket está pronto para escrever, `send()` de 0 bytes devolve 0 e isso conta como erro |
@@ -180,8 +183,8 @@ começa: o filho tem só 0, 1 e 2, porque `dup2()` copiou os dois que interessam
 ## 15
 
 a) 304. b) 304: é uma lista, e o `W/` não conta. c) 304: o ficheiro existe. d) 404: o
-`stat()` vem antes da etiqueta. e) 200: as aspas fazem parte da etiqueta. f) 200: a
-etiqueta tem de ser igual, não basta contê-la.
+`stat()` vem antes da etiqueta. e) 200: as aspas fazem parte da etiqueta. f) 200: com as
+aspas, `"248-17"` não está em `"x248-17"`.
 
 ## 16
 

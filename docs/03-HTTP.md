@@ -55,8 +55,11 @@ hello\r\n
 `CHUNK_SIZE` → ... → `CHUNK_TRAILER` → `COMPLETE`. O resultado, `hello world`,
 fica igual a um corpo normal. É assim que o CGI o recebe.
 
-Se vierem as duas formas, é 400. Dois servidores que discordem sobre o fim de um
-pedido podem ser enganados (*request smuggling*).
+O `Host` é um nome com uma porta opcional. Com espaços ou uma `/` está estragado, e
+é 400.
+
+Se vierem as duas formas de tamanho, é 400. Dois servidores que discordem sobre o fim
+de um pedido podem ser enganados (*request smuggling*).
 
 ## A resposta
 
@@ -137,15 +140,15 @@ carteiro pergunta: "qual é a data do que tens aí?". Se for o de hoje, não tra
 A "data" chama-se `ETag`: uma etiqueta que muda quando o ficheiro muda.
 
 **No nosso projeto.** `serveFile()` cria-a com o tamanho e a data de modificação:
-`"659-1798169715"`. À primeira:
+`"248-1798169715"`. À primeira:
 
 ```http
 GET /style.css HTTP/1.1
 Host: a
 
 HTTP/1.1 200 OK
-ETag: "659-1798169715"
-Content-Length: 659
+ETag: "248-1798169715"
+Content-Length: 248
 ```
 
 À segunda, o browser mostra a etiqueta que tem:
@@ -153,10 +156,10 @@ Content-Length: 659
 ```http
 GET /style.css HTTP/1.1
 Host: a
-If-None-Match: "659-1798169715"
+If-None-Match: "248-1798169715"
 
 HTTP/1.1 304 Not Modified
-ETag: "659-1798169715"
+ETag: "248-1798169715"
 ```
 
 O 304 não tem corpo nem `Content-Length`: acaba na linha vazia.
@@ -165,18 +168,19 @@ O 304 não tem corpo nem `Content-Length`: acaba na linha vazia.
 
 | `If-None-Match` | O que pergunta | Resposta |
 |---|---|---|
-| `"659-1798169715"` | "é esta?" | 304 se for igual |
-| `"antiga", W/"659-1798169715"` | "é alguma destas?" | 304 se uma for igual |
+| `"248-1798169715"` | "é esta?" | 304 se for igual |
+| `"antiga", W/"248-1798169715"` | "é alguma destas?" | 304 se uma for igual |
 | `*` | "existe?" | 304 se o ficheiro existir |
 | `"outra"` | | 200, com o ficheiro |
 
 O `W/` quer dizer "equivalente, mas talvez não byte a byte". Para poupar um envio,
-isso chega, por isso tiramo-lo antes de comparar (RFC 9110, 13.1.2).
+isso chega, por isso não ligamos ao `W/` (RFC 9110, 13.1.2).
 
 **E se o ficheiro não existir?** 404, mesmo com `*`: o `stat()` vem primeiro.
 
-**Porque se compara a etiqueta inteira?** Procurar o texto com `find()` parecia
-funcionar, mas aceitava uma etiqueta diferente que contivesse a nossa lá dentro.
+**Porque basta procurar com `find()`?** As aspas fazem parte da etiqueta, e uma
+etiqueta não pode ter aspas lá dentro. Se `"248-1798169715"` aparece no cabeçalho,
+com as duas aspas, é uma das etiquetas da lista e não um pedaço de outra.
 
 > **Na defesa:** "O 304 quer dizer: o que tens serve, não te envio nada."
 
@@ -192,7 +196,7 @@ Um formulário HTML envia `multipart/form-data`:
 ```http
 POST /upload HTTP/1.1
 Content-Type: multipart/form-data; boundary=XyZ
-Content-Length: 137
+Content-Length: 116
 
 --XyZ
 Content-Disposition: form-data; name="file"; filename="a.txt"
@@ -207,6 +211,9 @@ conteúdo
 substituir um ficheiro (409) e cria-o com `O_CREAT | O_EXCL`: ou é um ficheiro novo,
 ou o `open()` falha. Assim, um link simbólico esquecido nessa pasta não leva os
 bytes do cliente para outro sítio.
+
+Com vários ficheiros no mesmo formulário, guardamos um de cada vez. Se o segundo
+falhar, a resposta é um erro mas o primeiro já lá está.
 
 Um corpo que não seja `multipart` é guardado tal como está, com o nome que vem no
 URL, ou `upload_1`, `upload_2`, ... se o URL não tiver nome.

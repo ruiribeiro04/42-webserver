@@ -106,20 +106,21 @@ ocupa 100 MB. E vinte ao mesmo tempo?
 **O primeiro limite** conta os bytes acabados de ler *antes* de os guardar:
 
 ```cpp
-if (received > MAX_OUTPUT_SIZE - _output.size())
+if (_output.size() + received > MAX_OUTPUT_SIZE)
 	throw HttpError(502);
 _output.append(buffer, received);
 ```
 
-Com 128 MB certos, passa. Com mais um byte, 502. A conta está escrita como
-subtração porque `_output.size()` nunca passa do máximo. O documento
-[06](06-CPP98.md) explica porque isso importa.
+Com 128 MB certos, passa. Com mais um byte, 502.
 
 **O segundo limite** não recusa ninguém. Limita-se a não ler:
 
 ```cpp
-bufferedBytes += _clients[i]->bufferedBytes();
-watchClient(_clients[i], bufferedBytes < MAX_BUFFERED_BYTES);
+const std::size_t clientBytes = _clients[i]->bufferedBytes();
+
+bufferedBytes += clientBytes;
+watchClient(
+	_clients[i], clientBytes < SMALL_RESPONSE || bufferedBytes < MAX_BUFFERED_BYTES);
 ```
 
 A soma vai crescendo de cliente em cliente, do mais antigo para o mais novo:
@@ -129,11 +130,15 @@ A soma vai crescendo de cliente em cliente, do mais antigo para o mais novo:
 | 1 | 120 MB | 120 MB | sim |
 | 2 | 100 MB | 220 MB | sim |
 | 3 | 60 MB | 280 MB | não, espera |
-| 4 | 1 MB | 281 MB | não, espera |
+| 4 | 0,1 MB | 280,1 MB | sim, é pequeno |
 
 **O que acontece ao script que espera?** O pipe enche (cerca de 64 KB) e o `print()`
 dele fica parado. Nada se perde. Quando o cliente 1 receber a resposta, a soma
 desce e voltamos a ler. Se não descer dentro dos 5 segundos do CGI: 504.
+
+**Porque passam os pequenos sempre?** Sem essa exceção, bastavam três clientes a
+receber 128 MB muito devagar para que nenhum outro script fosse lido, nem um que só
+escreve "olá". Quem guarda menos de 1 MB (`SMALL_RESPONSE`) nunca espera.
 
 **Porque não usar o total?** Imagina vinte scripts com 13 MB cada: 260 MB. Se
 parássemos todos, nenhum acabava e nenhum libertava memória. Com a soma por ordem,
@@ -149,12 +154,13 @@ Medido com `VmHWM`, o máximo que o processo ocupou:
 | 1 script de 1 MB | 7 MB | 7 MB |
 | 1 script de 100 MB | 305 MB | 205 MB |
 | 10 de 50 MB, clientes lentos | 626 MB | cerca de 470 MB |
-| 40 de 60 MB, clientes lentos | 2344 MB e a crescer com o número de scripts | cerca de 950 MB |
+| 40 de 60 MB, clientes lentos | 2344 MB | cerca de 950 MB |
+| 60 de 100 MB, clientes lentos | 2543 MB, e nenhum acabou em 5 s | 1243 MB, e 12 acabaram |
 
 Porque é mais do que 256 MB? Os scripts em espera guardam o que já tinham, o mais
 antigo pode chegar aos 128 MB, e uma `std::string` que cresce tem por um momento a
-versão antiga e a nova. O que interessa é que deixa de crescer com o número de
-clientes.
+versão antiga e a nova. O que interessa é que o crescimento abranda: com 50 vezes
+mais scripts não gastamos 50 vezes mais.
 
 **O que não está nesta conta:** o corpo dos pedidos. Esse é limitado por
 `client_max_body_size`, que é escolhido por ti: 250 clientes com 1 MB são 250 MB.
@@ -166,7 +172,7 @@ depois do último byte. Se o cliente desligar, o destrutor faz o mesmo.
 
 | Opção | Memória | Preço |
 |---|---|---|
-| guardar tudo, com dois limites | até cerca de 1 GB nos piores testes | dez linhas |
+| guardar tudo, com dois limites | até cerca de 1,2 GB no pior teste | cerca de dez linhas |
 | limitar o número de scripts | depende de cada script | é preciso recusar pedidos pequenos ou criar uma fila |
 | enviar aos poucos (*streaming*) | 6 MB | cerca de 250 linhas na primeira versão do projeto: chunked, pausas, mais estados, e um script que falhe a meio já respondeu 200 |
 
@@ -230,7 +236,7 @@ Depende de como desliga:
 | O cliente | O `poll()` diz | O que fazemos |
 |---|---|---|
 | parte a ligação (*reset*) | `POLLERR` ou `POLLHUP` | `markClosed()`; o destrutor mata o script |
-| fecha normalmente | nada, porque não pedimos `POLLIN` durante o CGI | o script acaba, no máximo aos 5 s, e o envio falha |
+| fecha normalmente | nada, porque não pedimos `POLLIN` durante o CGI | o script acaba, no máximo aos 5 s; enviamos a resposta e só então damos pelo fecho |
 
 Podíamos pedir `POLLIN` e fechar quando `recv()` desse 0. Mas um cliente pode fechar
 só o lado do envio e ficar à espera da resposta. É o que faz

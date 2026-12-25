@@ -58,7 +58,7 @@ o que aconteceria se ela não estivesse lá.
 41. Porque não fecha o servidor logo a ligação depois de um 413?
 42. Porque não pode a ponta do filho ter `O_NONBLOCK`?
 43. Explica um deadlock possível com um CGI e porque não acontece.
-44. Porque aceita o `HEAD_TIMEOUT` um prazo fixo e o `BODY_TIMEOUT` recomeça?
+44. Porque é que o `HEAD_TIMEOUT` é um prazo fixo e o `BODY_TIMEOUT` recomeça?
 45. Que acontece se `new` falhar?
 46. O que é request smuggling e como o evitas?
 47. A saída do CGI é guardada toda. Que ganhas e que perdes?
@@ -87,7 +87,7 @@ de quem o leu.
 64. Um cliente fecha o browser a meio de um CGI. Quando damos por isso?
 65. O processo filho terminou. Como sabemos?
 66. Porque pode um cliente receber 304 sem nunca ter enviado uma data?
-67. Porque não basta procurar a etiqueta com `find()`?
+67. Porque é que basta procurar a etiqueta com `find()`, se o cabeçalho pode ser uma lista?
 68. Que diferença há entre um ficheiro normal e um link simbólico?
 69. Porque usa o upload `O_EXCL` se já verificámos que o ficheiro não existe?
 70. Como se calcula um prazo e que precisão tem?

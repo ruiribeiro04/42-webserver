@@ -85,17 +85,17 @@ compila e confirma.
 
 ## Falhas e limites
 
-**15. Prever um pedido condicional.** A etiqueta de `/style.css` é `"659-17"`. Que
+**15. Prever um pedido condicional.** A etiqueta de `/style.css` é `"248-17"`. Que
 código dá cada um destes `If-None-Match`?
 
 | | Valor |
 |---|---|
-| a | `"659-17"` |
-| b | `"1-1", W/"659-17"` |
+| a | `"248-17"` |
+| b | `"1-1", W/"248-17"` |
 | c | `*` |
 | d | `*`, mas pedindo `/nada.css` |
-| e | `659-17`, sem aspas |
-| f | `"x659-17"` |
+| e | `248-17`, sem aspas |
+| f | `"x248-17"` |
 
 **16. Quem fecha?** Para cada falha, diz que função fecha o quê. Não corras nada.
 
@@ -122,8 +122,9 @@ c) a porta 8080 está ocupada
 
 **19. URL ou caminho?** Com `configs/two-sites.conf`, diz que ficheiro é aberto por
 `GET /kapouet/readme.txt`. Depois cria em `www/files` um link simbólico para
-`/etc/hostname`, pede-o, e explica o que viste. No fim, apaga-o com `DELETE` numa
-location que o permita. O que aconteceu a `/etc/hostname`?
+`/etc/hostname`, pede-o, e explica o que viste. No fim,
+acrescenta `allow_methods GET DELETE;` a `location /kapouet` e apaga-o com um
+`DELETE /kapouet/<nome do link>`. O que aconteceu a `/etc/hostname`?
 
 **20. Provocar uma falha.** Com `strace` instalado, faz falhar o terceiro `fcntl()`
 do servidor:

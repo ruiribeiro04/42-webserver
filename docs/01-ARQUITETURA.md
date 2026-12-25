@@ -69,6 +69,8 @@ stateDiagram-v2
     RUNNING_CGI --> SENDING_RESPONSE: script acabou, falhou ou demorou
     SENDING_RESPONSE --> READING_REQUEST: keep-alive
     SENDING_RESPONSE --> WAITING_FOR_HANGUP: close
+    SENDING_RESPONSE --> CLOSED: o envio falhou ou 60 s parado
+    RUNNING_CGI --> CLOSED: ligação partida
     WAITING_FOR_HANGUP --> CLOSED: cliente desligou ou 2 s
     READING_REQUEST --> CLOSED: cliente desligou
     CLOSED --> [*]: delete
@@ -152,9 +154,10 @@ proibida e o `vector` guarda ponteiros.
 **A memória é reservada no arranque** (`reserveMemory()`). Depois disso,
 `push_back()` não precisa de memória nova e não pode falhar a meio do ciclo.
 
-**Há um máximo de 250 clientes.** Cada um pode usar quatro descritores (socket,
-ficheiro e dois pipes) e um processo costuma ter 1024. Com o servidor cheio, os
-novos esperam na fila do sistema.
+**Há um máximo de 250 clientes.** Cada um usa o socket e, além dele, um ficheiro ou
+dois pipes (quatro pontas, durante um instante, ao lançar o script). Um processo
+costuma poder ter 1024 descritores. Com o servidor cheio, os novos esperam na fila do
+sistema.
 
 **Se `accept()` falhar, espera-se um segundo.** Sem descritores livres, o socket
 de escuta continua "pronto" e o `poll()` voltaria logo: 100 % de CPU sem fazer
@@ -176,11 +179,8 @@ flowchart TD
     G["erro no arranque, poll sem clientes"] --> H["main apanha: mensagem e exit 1"]
 ```
 
-**Se o `poll()` falhar a sério, fecham-se todos os clientes.** Só há duas causas
-reais: falta de memória no sistema, ou mais descritores do que o limite. As duas
-melhoram com uma lista mais pequena. Sem clientes para fechar, o programa termina
-com uma mensagem. Ignorar o erro era pior: o `poll()` voltava logo e o servidor
-ficava a gastar CPU sem atender ninguém.
+**Se o `poll()` falhar a sério, fecham-se todos os clientes** e o servidor continua. O
+documento [02](02-SOCKETS-E-POLL.md) explica porque isso resolve.
 
 **A saída do CGI é guardada toda antes de responder.** Assim sabe-se o tamanho,
 a resposta é normal, e um script que rebente a meio ainda dá um 502. O preço é

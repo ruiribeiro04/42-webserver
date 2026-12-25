@@ -121,7 +121,7 @@ O que cada descritor pede:
 | socket do cliente | `POLLIN` | em `READING_REQUEST` ou `WAITING_FOR_HANGUP` |
 | socket do cliente | `POLLOUT` | se houver bytes por enviar |
 | pipe para o script | `POLLOUT` | enquanto houver corpo para entregar |
-| pipe do script | `POLLIN` | enquanto o script correr |
+| pipe do script | `POLLIN` | enquanto o script correr, se houver memória (ver [05](05-CGI.md)) |
 
 O enunciado pede que o `poll()` vigie leitura e escrita ao mesmo tempo. É o que
 acontece: há uma só chamada, e a mesma lista tem entradas com `POLLIN` e com
@@ -161,6 +161,10 @@ os clientes, a lista encolhe e a volta seguinte funciona.
 
 **A lista pode estar vazia?** Não. Cada `server` precisa de pelo menos um `listen`,
 por isso `&_pollList[0]` existe sempre.
+
+As causas reais são duas, esta e falta de memória no sistema, e as duas melhoram com
+uma lista mais curta. Sem clientes para fechar, já não há o que tentar: o programa
+termina com uma mensagem.
 
 **Podemos usar `errno` aqui?** Sim. O enunciado proíbe-o depois de *ler ou
 escrever*. O `poll()` não faz nenhuma das duas.
@@ -214,11 +218,12 @@ threads, há 250 objetos `Client`, e cada um lembra-se de onde ficou.
 | `recv()` | 0 desligou, -1 avariou | `markClosed()` |
 | `send()` | 0 ou -1 | `markClosed()` |
 | `open()` | -1 | 500 |
+| `write()` num upload | menos do que pedimos | disco cheio: apaga o ficheiro e responde 500 |
 | `pipe()`, `fork()` | -1 | 500, e `stop()` fecha o que já estava aberto |
 | `read()` do script | 0 acabou, -1 avariou | trata a resposta; 502 |
 | `write()` para o script | -1 | o script fechou o `stdin`: deixamos de escrever e lemos a resposta |
 | `dup2()`, `chdir()`, `execve()` no filho | -1 | o filho sai e o cliente recebe 502 |
-| `shutdown()`, `close()` | -1 | nada: já estávamos a acabar com ele |
+| `shutdown()`, `close()` | -1 | nada: já estávamos a acabar com ele. Num upload, sim: apaga o ficheiro e responde 500 |
 
 ### O que o sistema permite, o que o enunciado permite, o que fazemos
 
@@ -286,4 +291,4 @@ o primeiro `fcntl()` falha:
 strace -e trace=fcntl -e inject=fcntl:error=EPERM:when=1 ./webserv
 ```
 
-`make stress` faz isto a dez chamadas diferentes, 43 vezes.
+`make stress` faz isto a nove chamadas diferentes, 43 vezes.

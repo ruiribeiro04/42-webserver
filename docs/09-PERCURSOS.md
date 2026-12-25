@@ -53,8 +53,8 @@ Igual até ao passo 7. Depois:
    `_request.body`; `_remaining` chega a 0; `COMPLETE`.
 4. RH `handle()` → `storeUpload()` em `srcs/http/Upload.cpp`.
 5. `fileOfPlainBody()`: nome `a.txt`, tirado do URL.
-6. `saveFile()`: valida o nome, recusa se existir (409), escreve com
-   `std::ofstream`.
+6. `saveFile()`: valida o nome, recusa se existir (409), cria-o com `open()` e
+   `O_CREAT | O_EXCL`, e escreve com um `write()`.
 7. `Response` 201 com `stored:\n- a.txt`.
 
 ## 4. Upload por formulário
@@ -72,7 +72,8 @@ Um corpo malformado dá 400. O servidor continua.
 
 ## 5. DELETE /uploads/a.txt
 
-1. A `location /uploads` permite `DELETE`. Noutra seria 405, em `refuseMethod()`.
+1. A `location /uploads` permite `DELETE`. Numa sem
+   `DELETE` seria 405, em `refuseMethod()`.
 2. RH `findFile()`: num `DELETE`, uma pasta nunca é trocada pelo seu índice.
 3. RH `deleteFile()`: não existe → 404; é uma pasta → 409; `std::remove()` falha →
    403.
@@ -170,12 +171,12 @@ B não espera que A acabe. Cada um tem o seu `_input`, `_state` e `_sender`.
 
 ## 13. GET condicional que dá 304
 
-`GET /style.css` com `If-None-Match: "659-17"`. Igual ao 1 até ao passo 7. Depois:
+`GET /style.css` com `If-None-Match: "248-17"`. Igual ao 1 até ao passo 7. Depois:
 
 | Passo | Função | Dados e donos |
 |---|---|---|
-| 1 | RH `serveFile()` | `stat()`: o ficheiro existe, tem 659 bytes e data 17 |
-| 2 | RH `matchesETag()` | separa o cabeçalho pelas vírgulas; uma é igual: `true` |
+| 1 | RH `serveFile()` | `stat()`: o ficheiro existe, tem 248 bytes e data 17 |
+| 2 | RH `matchesETag()` | a etiqueta está no cabeçalho: `true` |
 | 3 | RH `serveFile()` | `Response(304)` com `ETag` e `Last-Modified`; **não** chama `setFile()` |
 | 4 | C `sendResponse()` → RS `addResponse()` | `fileSize` é 0: nada é aberto |
 | 5 | `Response::statusLineAndHeaders()` | `allowsBody()` é falso: sem `Content-Length` |
@@ -202,7 +203,7 @@ Um script escreve sem parar.
 
 1. Percurso 6 até ao passo 6. `_output` cresce 64 KB de cada vez.
 2. CP `readOutput()`: `_output` tem 128 MB, chegam mais bytes.
-   `received > MAX_OUTPUT_SIZE - _output.size()` → `throw HttpError(502)`. Os novos
+   `_output.size() + received > MAX_OUTPUT_SIZE` → `throw HttpError(502)`. Os novos
    não são guardados.
 3. C `handleEvents()` apanha → `sendError(502)`.
 4. CP `stop()`: fecha os pipes, mata, recolhe, e `swap()` devolve os 128 MB.
@@ -214,16 +215,17 @@ normal.
 ## 16. Memória comum cheia
 
 A e B têm 100 MB cada, já em `SENDING_RESPONSE`, com leitores lentos. C está em
-`RUNNING_CGI` com 80 MB lidos. D acaba de lançar o seu script.
+`RUNNING_CGI` com 80 MB lidos. D também, com 30 MB.
 
-1. S `buildPollList()`: as somas são 100, 200, 280 e 280 MB. C e D não são lidos.
+1. S `buildPollList()`: as somas são 100, 200, 280 e 310 MB. C e D não são lidos.
 2. Os pipes de saída de C e D não entram na lista; os de entrada entram. O script de C
    enche o pipe e para no `print()`.
 3. A recebe tudo: RS `sendSome()` esvazia `_buffer`.
-4. Volta seguinte: 0, 100, 180, 180 MB. C e D voltam a ser lidos.
+4. Volta seguinte: 0, 100, 180, 210 MB. C e D voltam a ser lidos.
 5. Se A demorasse mais de 5 s: C `checkTimeout()` → 504 para os clientes C e D.
 
-Ninguém marcou C como "parado": a decisão é tomada de novo em cada volta.
+Ninguém marcou C como "parado": a decisão é tomada de novo em cada volta. Um cliente E
+que peça um script pequeno é atendido no meio disto tudo: tem menos de 1 MB.
 
 ## 17. Cliente que desaparece durante um CGI
 
@@ -232,7 +234,7 @@ Ninguém marcou C como "parado": a decisão é tomada de novo em cada volta.
 | 1 | `poll()` marca `POLLERR` ou `POLLHUP`, mesmo sem os pedirmos | nada: não pedimos `POLLIN` |
 | 2 | C `handleSocket()` → `markClosed()` | o script continua, até 5 s |
 | 3 | S `deleteClosedClients()` → `delete` | C `readCgi()` → `sendResponse()` |
-| 4 | `~CgiProcess()` → `stop()`: mata e recolhe | RS `sendSome()`: o primeiro `send()` pode funcionar, o seguinte falha → `markClosed()` |
+| 4 | `~CgiProcess()` → `stop()`: mata e recolhe | RS `sendSome()`: uma resposta pequena sai sem erro; o fecho aparece no `recv()` ou no `send()` seguinte → `markClosed()` |
 | 5 | `~Client()` fecha o socket | igual |
 
 Nos dois casos, o dono do processo é o `CgiProcess` dentro do `Client`. Apagar um

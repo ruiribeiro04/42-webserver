@@ -72,9 +72,10 @@ O servidor nunca arranca com meia configuração.
 
 ## Escolher o servidor
 
-Pela porta. Cada socket de escuta sabe a que `ServerConfig` pertence
+Pelo endereço e porta a que o cliente se ligou. Cada socket de escuta sabe a que `ServerConfig` pertence
 (`ListeningSocket::config`) e passa-o ao `Client`. O mesmo `host:porta` duas
-vezes é um erro, porque não há *virtual hosts*.
+vezes é um erro, porque não há *virtual hosts*
+(vários sites no mesmo endereço e porta, escolhidos pelo cabeçalho `Host`).
 
 ## Escolher a location
 
@@ -164,7 +165,8 @@ chega ao destino sem dar por isso.
 | Situação | O que fazemos | Porquê |
 |---|---|---|
 | GET de um link | seguimo-lo | quem o criou foi o dono do site, como no nginx |
-| DELETE de um link | apaga o link, nunca o destino | é assim que `std::remove()` funciona |
+| DELETE de um link para um ficheiro | apaga o link, nunca o destino | é assim que `std::remove()` funciona |
+| DELETE de um link para uma pasta, ou partido | 409, ou 404 | `stat()` descreve o destino |
 | upload com o nome de um link | recusado | aí é o cliente que escolhe o nome |
 
 **A consequência:** um link para fora do `root` dá acesso ao que está lá fora. Um

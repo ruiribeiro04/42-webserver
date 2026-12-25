@@ -75,7 +75,7 @@ Se só tiveres uma hora, percebe estas. Cada uma tem uma função onde a podes v
 | Nunca esperar: perguntar primeiro ao `poll()` | `Server::run()` | [02](02-SOCKETS-E-POLL.md) |
 | Os bytes chegam e partem aos bocados | `Client::receiveBytes()`, `ResponseSender::sendSome()` | [02](02-SOCKETS-E-POLL.md) |
 | Quem abre, fecha, no destrutor | `Client::~Client()` | [01](01-ARQUITETURA.md) |
-| Um erro é um `throw`, apanhado num só sítio | `Client::handleEvents()` | [06](06-CPP98.md) |
+| Um erro num pedido é um `throw`, transformado em resposta num só sítio | `Client::handleEvents()` | [06](06-CPP98.md) |
 | Tudo tem um limite: tempo, tamanho e memória | `Client::checkTimeout()`, `Server::buildPollList()` | [02](02-SOCKETS-E-POLL.md), [05](05-CGI.md) |
 
 ## Os documentos
